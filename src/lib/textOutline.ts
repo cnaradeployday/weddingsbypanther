@@ -37,6 +37,10 @@ const FONT_FILES: Record<TextFontId, string> = {
   quicksand: "Quicksand.ttf",
   josefinsans: "JosefinSans.ttf",
   oswald: "Oswald.ttf",
+  arimo: "Arimo.ttf",
+  roboto: "Roboto.ttf",
+  tinos: "Tinos.ttf",
+  jost: "Jost.ttf",
 };
 
 const fontCache = new Map<string, Promise<opentype.Font>>();
