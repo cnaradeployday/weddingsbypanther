@@ -38,6 +38,19 @@ export async function renderPdfFirstPageToDataUrl(file: File): Promise<string> {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas not supported");
 
+  // "el logo tiene un borde blanco, pero la plataforma le saca todo lo
+  // blanco" — a <canvas> starts fully transparent, and pdf.js only paints
+  // pixels the PDF itself actually draws. A PDF page's "white" is usually
+  // just unpainted canvas (the implicit white of the page), not an actual
+  // white-filled rectangle, so that area was rendering as transparent —
+  // the white layer never existed in the rasterized logo at all, before
+  // the Remove background picker (even "Never") ever got a pixel to show.
+  // Every PDF viewer and Illustrator itself always show a page against
+  // white, so filling the canvas white first (then drawing the PDF on
+  // top) matches that same assumption instead of silently dropping it.
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
   await page.render({ canvasContext: ctx, viewport }).promise;
   return canvas.toDataURL("image/png");
 }
