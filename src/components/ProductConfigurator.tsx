@@ -2825,6 +2825,156 @@ export function ProductConfigurator({
     );
   };
 
+  // Shared between the top bar (mobile, and desktop's Confirmation step)
+  // and the desktop design step's own left/right columns (see the header's
+  // own comment above) — defined once here so both places render the exact
+  // same markup instead of two copies drifting apart.
+  const nameBlock = (
+    <div className="flex items-center gap-2.5 min-w-0">
+      <button
+        type="button"
+        onClick={() => (step === "confirmation" ? goToStep("design") : window.history.back())}
+        aria-label="Back"
+        className="h-8 w-8 rounded-full flex items-center justify-center shrink-0 transition-colors hover:bg-[var(--pc-ink-50)]"
+        style={{ color: "var(--color-terracotta-dark)" }}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+      </button>
+      <div className="flex flex-col min-w-0 leading-tight">
+        <span className="font-serif text-[15px] truncate" style={{ color: "var(--pc-ink-950)" }}>
+          {product.name}
+        </span>
+        <span className="text-xs truncate" style={{ color: "var(--pc-ink-500)" }}>
+          {product.categoryName} · {product.supplierName}
+        </span>
+      </div>
+    </div>
+  );
+
+  const headerActions = (
+    <div className="flex items-center gap-1 shrink-0 flex-wrap">
+      <span className="hidden md:flex items-center gap-1.5 text-xs mr-2" style={{ color: "var(--pc-ink-500)" }}>
+        <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--color-terracotta)" }} />
+        {saveStatus === "saving" ? "Saving…" : "Saved"}
+      </span>
+      {step === "design" && (
+        <>
+          <button
+            type="button"
+            onClick={undo}
+            disabled={!canUndo}
+            aria-label="Undo"
+            className="h-8 w-8 rounded-full flex items-center justify-center disabled:opacity-40 transition-colors hover:enabled:bg-[var(--pc-ink-50)]"
+            style={{ color: "var(--pc-ink-600)" }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 14L4 9l5-5" />
+              <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={!canRedo}
+            aria-label="Redo"
+            className="h-8 w-8 rounded-full flex items-center justify-center disabled:opacity-40 transition-colors hover:enabled:bg-[var(--pc-ink-50)]"
+            style={{ color: "var(--pc-ink-600)" }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 14l5-5-5-5" />
+              <path d="M20 9H10a6 6 0 0 0 0 12h3" />
+            </svg>
+          </button>
+          <KeyboardShortcutsHelp />
+          <button
+            type="button"
+            onClick={() => setShowSaveDraftModal(true)}
+            aria-label="Save draft"
+            title="Save draft"
+            className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:bg-[var(--pc-ink-50)]"
+            style={{ color: "var(--pc-ink-600)" }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" />
+              <path d="M17 21v-8H7v8" />
+              <path d="M7 3v5h8" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={openDraftsModal}
+            aria-label="My drafts"
+            title="My drafts"
+            className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:bg-[var(--pc-ink-50)]"
+            style={{ color: "var(--pc-ink-600)" }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDownloadOutline("svg")}
+            disabled={downloadingOutline}
+            aria-label="Download vector file"
+            title="Download vector file (SVG)"
+            className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:enabled:bg-[var(--pc-ink-50)] disabled:opacity-40"
+            style={{ color: "var(--pc-ink-600)" }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3v12" />
+              <path d="m7 10 5 5 5-5" />
+              <path d="M5 21h14" />
+            </svg>
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        onClick={openPreviewModal}
+        disabled={removingBackground}
+        aria-label="Preview"
+        // "funciona bien con el color WHITE... como que se arregló
+        // para un solo color?" — opening Preview while background
+        // removal was still running sent the server the RAW,
+        // not-yet-keyed-out logo (design.logoPreview only swaps to
+        // the processed version once that async call resolves). Its
+        // original flat background then rendered as an opaque box,
+        // multiply-composited onto the photo — invisible when that
+        // box happened to be white (white * anything = unchanged)
+        // but a visible dark smear on any other product color.
+        // Disabling the button for that one short window removes
+        // the race instead of just telling the customer to wait.
+        title={removingBackground ? "Removing the logo's background — one moment…" : "Preview"}
+        className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:enabled:bg-[var(--pc-ink-50)] disabled:opacity-40 disabled:cursor-not-allowed"
+        style={{ color: "var(--pc-ink-600)" }}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </button>
+      {active3DGlbUrl && (
+        <button
+          type="button"
+          onClick={open3DViewer}
+          aria-label="Ver en 3D"
+          title="Ver en 3D"
+          className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:bg-[var(--pc-ink-50)]"
+          style={{ color: "var(--pc-ink-600)" }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
+            <path d="M4 7.5 12 12l8-4.5" />
+            <path d="M12 12v9" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="mx-auto max-w-[1600px] px-3 md:px-6 py-4 md:py-6">
       {showCropModal && cropSourcePreview && (
@@ -2987,156 +3137,21 @@ export function ProductConfigurator({
           className="flex flex-col overflow-hidden"
           style={{ background: "var(--pc-ink-50)", borderRadius: 20, border: `1px solid var(--pc-border-subtle)`, boxShadow: "var(--pc-shadow-sm)" }}
         >
-          {/* Top bar (EDIT-01 / FLOW-01) — slimmed down per "sacar la barra
-              de arriba... y ese espacio lo comemos para que se vea mas
-              grande el producto": name on the left, tools on the right, no
-              center step control (the side rail's own "Next: Confirmation"
-              button and the back arrow below handle step navigation), and a
-              much shorter bar so the canvas gets the reclaimed height. */}
+          {/* "NECESITO QUE EL NOMBRE DEL ARTICULO BAJE, QUE LAS
+              HERRAMIENTAS... BAJEN Y QUE ESE RENGLÓN DESAPAREZCA PARA QUE
+              EL PRODUCTO QUEDE MAS GRANDE" — on desktop's design step, this
+              row no longer exists at all: nameBlock and headerActions below
+              render instead at the top of the left and right columns (see
+              the desktop grid further down), and the canvas gets 100% of
+              what used to be this bar's height. Mobile (no side columns to
+              move them into) and the Confirmation step (no side columns at
+              all) keep this bar as the only place those live. */}
           <header
-            className="flex items-center justify-between gap-3 shrink-0 px-4 py-2"
+            className={`flex items-center justify-between gap-3 shrink-0 px-4 py-2 ${step === "design" ? "md:hidden" : ""}`}
             style={{ background: "rgba(255,255,255,0.8)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderBottom: "1px solid var(--pc-ink-100)" }}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => (step === "confirmation" ? goToStep("design") : window.history.back())}
-                aria-label="Back"
-                className="h-8 w-8 rounded-full flex items-center justify-center shrink-0 transition-colors hover:bg-[var(--pc-ink-50)]"
-                style={{ color: "var(--color-terracotta-dark)" }}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m15 18-6-6 6-6" />
-                </svg>
-              </button>
-              <div className="flex flex-col min-w-0 leading-tight">
-                <span className="font-serif text-[15px] truncate" style={{ color: "var(--pc-ink-950)" }}>
-                  {product.name}
-                </span>
-                <span className="text-xs truncate" style={{ color: "var(--pc-ink-500)" }}>
-                  {product.categoryName} · {product.supplierName}
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1 shrink-0 justify-end">
-              <span className="hidden md:flex items-center gap-1.5 text-xs mr-2" style={{ color: "var(--pc-ink-500)" }}>
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--color-terracotta)" }} />
-                {saveStatus === "saving" ? "Saving…" : "Saved"}
-              </span>
-              {step === "design" && (
-                <>
-                  <button
-                    type="button"
-                    onClick={undo}
-                    disabled={!canUndo}
-                    aria-label="Undo"
-                    className="h-8 w-8 rounded-full flex items-center justify-center disabled:opacity-40 transition-colors hover:enabled:bg-[var(--pc-ink-50)]"
-                    style={{ color: "var(--pc-ink-600)" }}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M9 14L4 9l5-5" />
-                      <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={redo}
-                    disabled={!canRedo}
-                    aria-label="Redo"
-                    className="h-8 w-8 rounded-full flex items-center justify-center disabled:opacity-40 transition-colors hover:enabled:bg-[var(--pc-ink-50)]"
-                    style={{ color: "var(--pc-ink-600)" }}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M15 14l5-5-5-5" />
-                      <path d="M20 9H10a6 6 0 0 0 0 12h3" />
-                    </svg>
-                  </button>
-                  <KeyboardShortcutsHelp />
-                  <button
-                    type="button"
-                    onClick={() => setShowSaveDraftModal(true)}
-                    aria-label="Save draft"
-                    title="Save draft"
-                    className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:bg-[var(--pc-ink-50)]"
-                    style={{ color: "var(--pc-ink-600)" }}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" />
-                      <path d="M17 21v-8H7v8" />
-                      <path d="M7 3v5h8" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openDraftsModal}
-                    aria-label="My drafts"
-                    title="My drafts"
-                    className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:bg-[var(--pc-ink-50)]"
-                    style={{ color: "var(--pc-ink-600)" }}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadOutline("svg")}
-                    disabled={downloadingOutline}
-                    aria-label="Download vector file"
-                    title="Download vector file (SVG)"
-                    className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:enabled:bg-[var(--pc-ink-50)] disabled:opacity-40"
-                    style={{ color: "var(--pc-ink-600)" }}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 3v12" />
-                      <path d="m7 10 5 5 5-5" />
-                      <path d="M5 21h14" />
-                    </svg>
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={openPreviewModal}
-                disabled={removingBackground}
-                aria-label="Preview"
-                // "funciona bien con el color WHITE... como que se arregló
-                // para un solo color?" — opening Preview while background
-                // removal was still running sent the server the RAW,
-                // not-yet-keyed-out logo (design.logoPreview only swaps to
-                // the processed version once that async call resolves). Its
-                // original flat background then rendered as an opaque box,
-                // multiply-composited onto the photo — invisible when that
-                // box happened to be white (white * anything = unchanged)
-                // but a visible dark smear on any other product color.
-                // Disabling the button for that one short window removes
-                // the race instead of just telling the customer to wait.
-                title={removingBackground ? "Removing the logo's background — one moment…" : "Preview"}
-                className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:enabled:bg-[var(--pc-ink-50)] disabled:opacity-40 disabled:cursor-not-allowed"
-                style={{ color: "var(--pc-ink-600)" }}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              </button>
-              {active3DGlbUrl && (
-                <button
-                  type="button"
-                  onClick={open3DViewer}
-                  aria-label="Ver en 3D"
-                  title="Ver en 3D"
-                  className="h-8 w-8 rounded-full flex items-center justify-center transition-colors hover:bg-[var(--pc-ink-50)]"
-                  style={{ color: "var(--pc-ink-600)" }}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
-                    <path d="M4 7.5 12 12l8-4.5" />
-                    <path d="M12 12v9" />
-                  </svg>
-                </button>
-              )}
-            </div>
+            {nameBlock}
+            {headerActions}
           </header>
 
           {outlineError && (
@@ -3155,13 +3170,16 @@ export function ProductConfigurator({
                   under the stage, with the Next button moved out of the
                   page footer to sit there too. */}
               <div className="hidden md:grid grid-cols-[380px_1fr_200px] gap-3 p-3 h-[70vh] min-h-[560px]">
-                <div className="flex gap-3 min-h-0">
-                  <ToolRail availableTools={availableTools} activeTool={activeTool} onSelectTool={(t) => (t === "layers" || t === "technique" ? setActiveTool(t) : selectElem(t as ElemKey))} />
-                  <div
-                    className="flex-1 min-w-0 flex flex-col overflow-hidden bg-white"
-                    style={{ borderRadius: 20, border: "1px solid var(--pc-border-subtle)", boxShadow: "var(--pc-shadow-sm)" }}
-                  >
-                    <div className="flex-1 min-h-0 overflow-y-auto p-5">{renderToolPanelContent()}</div>
+                <div className="flex flex-col gap-2 min-h-0">
+                  <div className="px-1 shrink-0">{nameBlock}</div>
+                  <div className="flex gap-3 min-h-0 flex-1">
+                    <ToolRail availableTools={availableTools} activeTool={activeTool} onSelectTool={(t) => (t === "layers" || t === "technique" ? setActiveTool(t) : selectElem(t as ElemKey))} />
+                    <div
+                      className="flex-1 min-w-0 flex flex-col overflow-hidden bg-white"
+                      style={{ borderRadius: 20, border: "1px solid var(--pc-border-subtle)", boxShadow: "var(--pc-shadow-sm)" }}
+                    >
+                      <div className="flex-1 min-h-0 overflow-y-auto p-5">{renderToolPanelContent()}</div>
+                    </div>
                   </div>
                 </div>
 
@@ -3179,6 +3197,10 @@ export function ProductConfigurator({
                 </div>
 
                 <div className="flex flex-col gap-3 min-h-0 overflow-y-auto">
+                  <div className="pb-2" style={{ borderBottom: "1px solid var(--pc-border-subtle)" }}>
+                    {headerActions}
+                  </div>
+
                   <div className="flex flex-col gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--pc-ink-500)" }}>
                       Views
