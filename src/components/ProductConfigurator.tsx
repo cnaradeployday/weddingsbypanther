@@ -651,8 +651,20 @@ export function ProductConfigurator({
         saved.activeZoneId && product.zones.some((z) => z.id === saved.activeZoneId)
           ? saved.activeZoneId
           : primaryZone?.id ?? "";
-      zoneDesignsRef.current = saved.zones as unknown as Record<string, Design>;
-      const activeDesign = saved.zones[resolvedActiveZoneId] as unknown as Design | undefined;
+      // A draft saved before `logoRemoveWhiteMode` existed has no value for
+      // it at all, so it comes back as `undefined` here despite the type
+      // claiming it's always "never" | "background" | "all" — that matched
+      // neither the LogoToolPanel radios (none showed checked) nor the
+      // `=== "never"` check in applyUploadedLogo (so replacing the logo kept
+      // stripping white as if the mode were "all"). Backfill it per zone.
+      const normalizedZones = Object.fromEntries(
+        Object.entries(saved.zones).map(([zoneId, zoneDesign]) => [
+          zoneId,
+          { ...zoneDesign, logoRemoveWhiteMode: zoneDesign.logoRemoveWhiteMode ?? "all" },
+        ])
+      );
+      zoneDesignsRef.current = normalizedZones as unknown as Record<string, Design>;
+      const activeDesign = normalizedZones[resolvedActiveZoneId] as unknown as Design | undefined;
       if (activeDesign) replaceDesign(activeDesign);
       setActiveZoneId(resolvedActiveZoneId);
       setSelectedExtraZoneIds(
