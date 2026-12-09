@@ -1580,6 +1580,39 @@ export function ProductConfigurator({
     };
   }, [design.logoPreview]);
 
+  // "necesitamos meter estas 3 miniaturas para que se entiendan que hace
+  // cada boton" — a small live thumbnail of the actual uploaded logo under
+  // each of the three Remove background modes, shown next to its option in
+  // LogoToolPanel. Always derived from logoOriginalPreview (the untouched
+  // upload), never logoPreview (which is whatever mode is CURRENTLY
+  // applied) — reprocessing an already-processed image as if it were the
+  // raw source would compound the effect instead of showing each mode on
+  // equal footing.
+  const [removeWhiteModePreviews, setRemoveWhiteModePreviews] = useState<
+    Partial<Record<Design["logoRemoveWhiteMode"], string | null>>
+  >({});
+  useEffect(() => {
+    const source = design.logoOriginalPreview ?? design.logoPreview;
+    if (!source) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setRemoveWhiteModePreviews({});
+      return;
+    }
+    let cancelled = false;
+    setRemoveWhiteModePreviews({ never: source });
+    Promise.all([removeLogoBackgroundByMode(source, "background"), removeLogoBackgroundByMode(source, "all")])
+      .then(([background, all]) => {
+        if (!cancelled) setRemoveWhiteModePreviews({ never: source, background, all });
+      })
+      .catch(() => {
+        if (!cancelled) setRemoveWhiteModePreviews({ never: source, background: source, all: source });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [design.logoOriginalPreview]);
+
   const handleRemoveWhiteModeChange = async (mode: Design["logoRemoveWhiteMode"]) => {
     const source = design.logoOriginalPreview ?? design.logoPreview;
     if (!source) return;
@@ -3505,6 +3538,7 @@ export function ProductConfigurator({
           cropPreparing={cropPreparing}
           removeWhiteMode={design.logoRemoveWhiteMode}
           onChangeRemoveWhiteMode={handleRemoveWhiteModeChange}
+          removeWhiteModePreviews={removeWhiteModePreviews}
           isLowRes={logoIsLowRes}
           sizeLabel={sizeLabelWH(logoWidthPx, logoWidthPx)}
           detectedColors={detectedColors}
