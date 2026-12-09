@@ -34,6 +34,9 @@ import {
   Quicksand,
   Josefin_Sans,
   Oswald,
+  Arimo,
+  Roboto,
+  Tinos,
 } from "next/font/google";
 import { PwaInstall } from "@/components/PwaInstall";
 import { DEPLOYMENT_BUSINESS_TYPE } from "@/lib/businessType";
@@ -151,6 +154,17 @@ const latoFont = Lato({ variable: "--font-text-lato", subsets: ["latin"], weight
 const quicksandFont = Quicksand({ variable: "--font-text-quicksand", subsets: ["latin"], weight: ["400"] });
 const josefinSansFont = Josefin_Sans({ variable: "--font-text-josefinsans", subsets: ["latin"], weight: ["400"] });
 const oswaldFont = Oswald({ variable: "--font-text-oswald", subsets: ["latin"], weight: ["400"] });
+// Free metric/style equivalents of commercial fonts designers hand us in
+// Illustrator files but that can't be licensed/bundled here (textFonts.ts
+// has the Arial/Helvetica/Times/Futura mapping) — Jost itself is already
+// loaded above (jostSans) for the storefront's own font pairing, but this
+// personalization picker gets its own separate weight-400-only instance,
+// same as every other "see more" font here, so a planner changing the
+// storefront's Jost weights can never affect previously-designed orders.
+const arimoFont = Arimo({ variable: "--font-text-arimo", subsets: ["latin"], weight: ["400"] });
+const robotoFont = Roboto({ variable: "--font-text-roboto", subsets: ["latin"], weight: ["400"] });
+const tinosFont = Tinos({ variable: "--font-text-tinos", subsets: ["latin"], weight: ["400"] });
+const jostTextFont = Jost({ variable: "--font-text-jost", subsets: ["latin"], weight: ["400"] });
 
 const fontVariables = [
   cormorantSerif,
@@ -187,6 +201,10 @@ const fontVariables = [
   quicksandFont,
   josefinSansFont,
   oswaldFont,
+  arimoFont,
+  robotoFont,
+  tinosFont,
+  jostTextFont,
 ]
   .map((f) => f.variable)
   .join(" ");

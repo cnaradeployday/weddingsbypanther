@@ -36,7 +36,11 @@ export type TextFontId =
   | "lato"
   | "quicksand"
   | "josefinsans"
-  | "oswald";
+  | "oswald"
+  | "arimo"
+  | "roboto"
+  | "tinos"
+  | "jost";
 
 export type TextFontCategory = "script" | "serif" | "sans" | "display";
 
@@ -70,6 +74,17 @@ export const TEXT_FONTS: { id: TextFontId; label: string; cssVar: string; server
   { id: "quicksand", label: "Quicksand", cssVar: "--font-text-quicksand", serverFamily: "Quicksand", category: "sans" },
   { id: "josefinsans", label: "Josefin Sans", cssVar: "--font-text-josefinsans", serverFamily: "Josefin Sans", category: "sans" },
   { id: "oswald", label: "Oswald", cssVar: "--font-text-oswald", serverFamily: "Oswald", category: "display" },
+  // "cuando agrego tipo de fonts, me dicen que las que estan no son las
+  // que se usan en ilustrator" — free metric/style equivalents of the
+  // commercial fonts designers actually hand us in Illustrator files,
+  // which can't themselves be licensed/bundled here: Arimo (Arial), Roboto
+  // (Helvetica), Tinos (Times New Roman), Jost (Futura/geometric sans —
+  // distinct enough from Poppins/Josefin Sans already above to be worth
+  // its own entry).
+  { id: "arimo", label: "Arimo", cssVar: "--font-text-arimo", serverFamily: "Arimo", category: "sans" },
+  { id: "roboto", label: "Roboto", cssVar: "--font-text-roboto", serverFamily: "Roboto", category: "sans" },
+  { id: "tinos", label: "Tinos", cssVar: "--font-text-tinos", serverFamily: "Tinos", category: "serif" },
+  { id: "jost", label: "Jost", cssVar: "--font-text-jost", serverFamily: "Jost", category: "sans" },
 ];
 
 export const DEFAULT_TEXT_FONT: TextFontId = "cormorant";
