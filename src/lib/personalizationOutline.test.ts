@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildOutlineArtworkSvg, type OutlineLayoutParams } from "./personalizationOutline";
+import { buildOutlineArtworkSvg, computeOutlineLayout, type OutlineLayoutParams } from "./personalizationOutline";
 
 const baseParams: OutlineLayoutParams = {
   canvasW: 60,
@@ -41,4 +41,23 @@ describe("buildOutlineArtworkSvg", () => {
       expect(match[2]).toBeUndefined();
     }
   }, 15000);
+
+  // "el archivo SVG que se descargo esta distinto a lo que veia (y aprobo)
+  // en el previsualizador" — names/date/monogram used to be sized as a flat
+  // fraction of canvasH (e.g. canvasH*0.14 for the monogram), left over
+  // from before computeOutlineLayout's canvasW/canvasH carried real
+  // physical mm. buildArtworkImage (the live preview/approved render) sizes
+  // these to a fixed mm target instead, so a zone whose height isn't close
+  // to ~45mm got a monogram/names/date size wildly different from what the
+  // customer actually approved. The monogram's `scale` must now come out
+  // identical regardless of the print zone's height, since the fixed-mm
+  // target no longer depends on canvasH at all.
+  it("sizes the monogram the same regardless of the print zone's height", async () => {
+    const short = await computeOutlineLayout({ ...baseParams, canvasH: 30, monogram: "AB" });
+    const tall = await computeOutlineLayout({ ...baseParams, canvasH: 300, monogram: "AB" });
+    const shortMonogram = short.find((i) => i.kind === "monogram");
+    const tallMonogram = tall.find((i) => i.kind === "monogram");
+    expect(shortMonogram?.scale).toBeCloseTo(6 / 24, 10);
+    expect(tallMonogram?.scale).toBeCloseTo(6 / 24, 10);
+  });
 });
