@@ -21,6 +21,41 @@ export function cropRectToPixels(rect: CropRect, naturalWidth: number, naturalHe
   };
 }
 
+// Bakes a 90°-multiple rotation into the image's own pixels, so the crop
+// tool can show (and crop) the logo right-side up exactly as it already
+// appears on the canvas, instead of the raw as-uploaded orientation. Only
+// exact 90° multiples are supported — swapping width/height is then exact,
+// with no interpolation or letterboxing ambiguity (an arbitrary angle would
+// need real bounding-box geometry for comparatively little benefit, since
+// typed/dragged rotations are rarely used to fix a sideways source file the
+// way a quick 90°/180°/270° turn is).
+export function rotateImageDataUrl90(dataUrl: string, deg: number): Promise<string> {
+  const steps = (((Math.round(deg / 90) % 4) + 4) % 4) as 0 | 1 | 2 | 3;
+  if (steps === 0) return Promise.resolve(dataUrl);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      const swapped = steps === 1 || steps === 3;
+      const canvas = document.createElement("canvas");
+      canvas.width = swapped ? h : w;
+      canvas.height = swapped ? w : h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Canvas not supported"));
+        return;
+      }
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((steps * 90 * Math.PI) / 180);
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      resolve(canvas.toDataURL("image/png"));
+    };
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
+
 export function cropImageDataUrl(dataUrl: string, rect: CropRect): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();

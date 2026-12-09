@@ -19,6 +19,7 @@ import { designStorage, type SavedDesign, type SavedDesignSummary } from "@/lib/
 import { formatPrintDate } from "@/lib/printDate";
 import { parseQuantityInput, isQuantityBelowMinimum } from "@/lib/quantityValidation";
 import { dataUrlToBlob } from "@/lib/dataUrl";
+import { rotateImageDataUrl90 } from "@/lib/cropImage";
 import { recolorLogoToSolid, removeLogoBackgroundByMode } from "@/lib/logoRecolor";
 import { detectLogoColors, type DetectedColor } from "@/lib/logoColors";
 import { estimatePrintDpi, estimateLogoFootprintMm, MIN_PRINT_DPI } from "@/lib/logoPrintQuality";
@@ -380,6 +381,42 @@ export function ProductConfigurator({
   const [logoNaturalSize, setLogoNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [detectedColors, setDetectedColors] = useState<DetectedColor[]>([]);
   const [showCropModal, setShowCropModal] = useState(false);
+  // "cuando voy a cropear no guarda la rotacion" — the crop modal used to
+  // always show (and crop) the logo in its raw as-uploaded orientation,
+  // completely ignoring whatever rotation the customer had already applied
+  // on the canvas. Cropping based on that unrotated view, while the canvas
+  // kept displaying the old rotation on top of the new crop, is what read
+  // as "roto": the two didn't match. When the current rotation is a clean
+  // 90° multiple (the common "my logo file is sideways" case — see
+  // rotateImageDataUrl90's own reasoning for why only that case is
+  // supported), it's baked into the image shown in — and cropped from — the
+  // modal, and the on-canvas rotation offset resets to 0 on confirm since
+  // the new image already reflects it pixel-for-pixel.
+  const [cropSourcePreview, setCropSourcePreview] = useState<string | null>(null);
+  const [cropBakedRotation, setCropBakedRotation] = useState(false);
+  const [cropPreparing, setCropPreparing] = useState(false);
+  const openCropModal = useCallback(async () => {
+    const source = design.logoPreview;
+    if (!source) return;
+    const rotationDeg = design.elemRotationOffset.logo;
+    const nearestRightAngle = Math.round(rotationDeg / 90) * 90;
+    const isCleanRightAngle = nearestRightAngle !== 0 && Math.abs(rotationDeg - nearestRightAngle) < 0.5;
+    if (!isCleanRightAngle) {
+      setCropSourcePreview(source);
+      setCropBakedRotation(false);
+      setShowCropModal(true);
+      return;
+    }
+    setCropPreparing(true);
+    try {
+      const rotated = await rotateImageDataUrl90(source, rotationDeg);
+      setCropSourcePreview(rotated);
+      setCropBakedRotation(true);
+      setShowCropModal(true);
+    } finally {
+      setCropPreparing(false);
+    }
+  }, [design.logoPreview, design.elemRotationOffset.logo]);
 
   // Which tool's panel is open (EDIT-01) and which element is selected on
   // the canvas (EDIT-04) — kept separate from `design` since neither is
@@ -2310,7 +2347,11 @@ export function ProductConfigurator({
   // desktop/mobile layouts and reused, read-only-in-spirit but not
   // interaction-gated, as the "design always visible" preview on the
   // Options and Review steps (FLOW-03/FLOW-06).
-  const renderCanvas = () => (
+  // `showFloatingControls` is false on desktop, where CanvasControls now
+  // renders in the side rail instead of floating over the canvas (see the
+  // desktop editor body below) — true on mobile, which has no room for a
+  // side rail.
+  const renderCanvas = (showFloatingControls = true) => (
     // "las barras de herramientas tienen que quedar por fuera del área
     // blanca a donde está el producto" — the toolbars (this bar's own top
     // rotate/degree bar, the size badge, CanvasControls' bottom zoom bar)
@@ -2655,25 +2696,27 @@ export function ProductConfigurator({
           {activeElem === "qr" && sizeLabelWH(qrSizePx, qrSizePx)}
         </div>
       )}
-      <div className="absolute left-1/2 bottom-4 -translate-x-1/2 z-30">
-        <CanvasControls
-          zoomPct={zoomPct}
-          onZoomChange={setZoomPct}
-          onFit={() => setZoomPct(fitZoomPct())}
-          guidesOn={guidesOn}
-          onToggleGuides={() => setGuidesOn((g) => !g)}
-          gridOn={gridOn}
-          onToggleGrid={() => setGridOn((g) => !g)}
-          onReset={() => {
-            setDesign((prev) => ({
-              ...prev,
-              positions: computeDefaultPositions(zone),
-              elemScale: DEFAULT_SCALES,
-              elemRotationOffset: DEFAULT_ROTATIONS,
-            }));
-          }}
-        />
-      </div>
+      {showFloatingControls && (
+        <div className="absolute left-1/2 bottom-4 -translate-x-1/2 z-30">
+          <CanvasControls
+            zoomPct={zoomPct}
+            onZoomChange={setZoomPct}
+            onFit={() => setZoomPct(fitZoomPct())}
+            guidesOn={guidesOn}
+            onToggleGuides={() => setGuidesOn((g) => !g)}
+            gridOn={gridOn}
+            onToggleGrid={() => setGridOn((g) => !g)}
+            onReset={() => {
+              setDesign((prev) => ({
+                ...prev,
+                positions: computeDefaultPositions(zone),
+                elemScale: DEFAULT_SCALES,
+                elemRotationOffset: DEFAULT_ROTATIONS,
+              }));
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 
@@ -2763,16 +2806,23 @@ export function ProductConfigurator({
 
   return (
     <div className="mx-auto max-w-[1600px] px-3 md:px-6 py-4 md:py-6">
-      {showCropModal && design.logoPreview && (
+      {showCropModal && cropSourcePreview && (
         <LogoCropModal
-          preview={design.logoPreview}
+          preview={cropSourcePreview}
           onCancel={() => setShowCropModal(false)}
           onConfirm={async (cropped) => {
             const blob = await dataUrlToBlob(cropped);
             setDesign((prev) => ({
               ...prev,
               logoPreview: cropped,
+              // Keeps "Remove background" mode changes (handleRemoveWhiteModeChange)
+              // reprocessing from this crop going forward instead of silently
+              // reverting to the pre-crop original the next time the mode changes.
+              logoOriginalPreview: cropped,
               logoFile: new File([blob], prev.logoFile?.name ?? "logo.png", { type: blob.type || "image/png" }),
+              elemRotationOffset: cropBakedRotation
+                ? { ...prev.elemRotationOffset, logo: 0 }
+                : prev.elemRotationOffset,
             }));
             setShowCropModal(false);
           }}
@@ -3087,7 +3137,7 @@ export function ProductConfigurator({
                   live in a right-hand "Views" aside now sit in a row
                   under the stage, with the Next button moved out of the
                   page footer to sit there too. */}
-              <div className="hidden md:grid grid-cols-[380px_1fr] gap-3 p-3 h-[70vh] min-h-[560px]">
+              <div className="hidden md:grid grid-cols-[380px_1fr_200px] gap-3 p-3 h-[70vh] min-h-[560px]">
                 <div className="flex gap-3 min-h-0">
                   <ToolRail availableTools={availableTools} activeTool={activeTool} onSelectTool={(t) => (t === "layers" || t === "technique" ? setActiveTool(t) : selectElem(t as ElemKey))} />
                   <div
@@ -3097,87 +3147,121 @@ export function ProductConfigurator({
                     <div className="flex-1 min-h-0 overflow-y-auto p-5">{renderToolPanelContent()}</div>
                   </div>
                 </div>
-                <div className="flex flex-col gap-3 min-h-0">
-                  <div
-                    className="flex-1 min-h-0 relative flex overflow-hidden bg-white"
-                    style={{ borderRadius: 20, border: "1px solid var(--pc-border-subtle)", boxShadow: "var(--pc-shadow-sm)" }}
-                  >
-                    {renderCanvas()}
-                  </div>
-                  <div className="flex-none flex items-center gap-3">
-                    {product.images.map((img, i) => (
-                      <button
-                        key={img.id}
-                        onClick={() => setActiveImage(i)}
-                        className="w-24 h-24 shrink-0 flex flex-col items-center gap-1 text-xs p-1.5 box-border bg-white"
-                        style={{
-                          borderRadius: 16,
-                          boxShadow: "var(--pc-shadow-xs)",
-                          border: `2px solid ${i === activeImage ? "var(--color-terracotta)" : "transparent"}`,
-                          color: "var(--pc-ink-700)",
-                        }}
-                      >
-                        <span className="relative flex-1 w-full block">
-                          <Image src={variant?.image_url ?? img.url} alt="" fill className="object-contain rounded-[10px]" />
-                        </span>
-                        {i === 0 ? "Front" : `View ${i + 1}`}
-                      </button>
-                    ))}
-                    {product.zones.length > 1 && (
-                      <div className="flex flex-col gap-1 max-w-[220px]">
-                        <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--pc-ink-500)" }}>
-                          Print area
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          {product.zones.map((z, i) => {
-                            const isPrimary = i === 0;
-                            const isActive = z.id === activeZoneId;
-                            const isIncluded = isPrimary || selectedExtraZoneIds.has(z.id);
-                            return (
-                              <button
-                                key={z.id}
-                                type="button"
-                                onClick={() => (isPrimary ? switchActiveZone(z.id) : toggleExtraZone(z.id))}
-                                className="px-2 py-1 rounded-lg text-[11px] border text-left"
-                                style={{
-                                  borderColor: isActive ? "var(--pc-ink-950)" : isIncluded ? "var(--pc-ink-400)" : "var(--pc-ink-200)",
-                                  background: isActive ? "var(--pc-ink-100)" : "transparent",
-                                }}
-                              >
-                                {z.label}
-                                {!isPrimary && (
-                                  <span style={{ color: "var(--pc-ink-500)" }} className="ml-1">
-                                    {isIncluded ? "✓" : z.extra_price > 0 ? `+${formatUSD(z.extra_price)}` : "+"}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                    <div className="ml-auto flex items-center gap-4">
-                      <div className="flex flex-col items-end leading-tight">
-                        <span className="font-serif text-[17px]" style={{ color: "var(--pc-ink-950)" }}>
-                          {formatUSD(unitPriceWithTechnique)}{" "}
-                          <span className="font-sans text-[13px]" style={{ color: "var(--pc-ink-500)" }}>
-                            / unit
+
+                {/* The product photo now fills this whole column's height —
+                    "necesito que el producto quede lo mas grande posible y
+                    que todas las tools esten al costado". Everything that
+                    used to sit in a row below the canvas (views, print area,
+                    zoom/guides/grid, price, Next) moved into the side rail
+                    to the right instead of eating into the canvas's height. */}
+                <div
+                  className="min-h-0 relative flex overflow-hidden bg-white"
+                  style={{ borderRadius: 20, border: "1px solid var(--pc-border-subtle)", boxShadow: "var(--pc-shadow-sm)" }}
+                >
+                  {renderCanvas(false)}
+                </div>
+
+                <div className="flex flex-col gap-3 min-h-0 overflow-y-auto">
+                  <div className="flex flex-col gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--pc-ink-500)" }}>
+                      Views
+                    </span>
+                    <div className="flex flex-col gap-2">
+                      {product.images.map((img, i) => (
+                        <button
+                          key={img.id}
+                          onClick={() => setActiveImage(i)}
+                          className="w-full h-16 shrink-0 flex items-center gap-2 text-xs px-2 py-1.5 box-border bg-white"
+                          style={{
+                            borderRadius: 16,
+                            boxShadow: "var(--pc-shadow-xs)",
+                            border: `2px solid ${i === activeImage ? "var(--color-terracotta)" : "transparent"}`,
+                            color: "var(--pc-ink-700)",
+                          }}
+                        >
+                          <span className="relative h-full aspect-square shrink-0 block">
+                            <Image src={variant?.image_url ?? img.url} alt="" fill className="object-contain rounded-[10px]" />
                           </span>
-                        </span>
-                        <span className="text-xs" style={{ color: "var(--pc-ink-500)" }}>
-                          {quantity} units{technique ? ` · ${technique.technique}` : ""}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => goToStep("confirmation")}
-                        disabled={removingBackground}
-                        title={removingBackground ? "Removing the logo's background — one moment…" : undefined}
-                        className="px-6 h-[46px] rounded-full text-sm font-medium bg-terracotta text-cream-light hover:enabled:bg-terracotta-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        Next: Confirmation
-                      </button>
+                          <span className="truncate">{i === 0 ? "Front" : `View ${i + 1}`}</span>
+                        </button>
+                      ))}
                     </div>
+                  </div>
+
+                  {product.zones.length > 1 && (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--pc-ink-500)" }}>
+                        Print area
+                      </span>
+                      <div className="flex flex-col gap-1">
+                        {product.zones.map((z, i) => {
+                          const isPrimary = i === 0;
+                          const isActive = z.id === activeZoneId;
+                          const isIncluded = isPrimary || selectedExtraZoneIds.has(z.id);
+                          return (
+                            <button
+                              key={z.id}
+                              type="button"
+                              onClick={() => (isPrimary ? switchActiveZone(z.id) : toggleExtraZone(z.id))}
+                              className="px-2 py-1 rounded-lg text-[11px] border text-left"
+                              style={{
+                                borderColor: isActive ? "var(--pc-ink-950)" : isIncluded ? "var(--pc-ink-400)" : "var(--pc-ink-200)",
+                                background: isActive ? "var(--pc-ink-100)" : "transparent",
+                              }}
+                            >
+                              {z.label}
+                              {!isPrimary && (
+                                <span style={{ color: "var(--pc-ink-500)" }} className="ml-1">
+                                  {isIncluded ? "✓" : z.extra_price > 0 ? `+${formatUSD(z.extra_price)}` : "+"}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <CanvasControls
+                    orientation="vertical"
+                    zoomPct={zoomPct}
+                    onZoomChange={setZoomPct}
+                    onFit={() => setZoomPct(fitZoomPct())}
+                    guidesOn={guidesOn}
+                    onToggleGuides={() => setGuidesOn((g) => !g)}
+                    gridOn={gridOn}
+                    onToggleGrid={() => setGridOn((g) => !g)}
+                    onReset={() => {
+                      setDesign((prev) => ({
+                        ...prev,
+                        positions: computeDefaultPositions(zone),
+                        elemScale: DEFAULT_SCALES,
+                        elemRotationOffset: DEFAULT_ROTATIONS,
+                      }));
+                    }}
+                  />
+
+                  <div className="mt-auto flex flex-col items-stretch gap-2">
+                    <div className="flex flex-col leading-tight">
+                      <span className="font-serif text-[17px]" style={{ color: "var(--pc-ink-950)" }}>
+                        {formatUSD(unitPriceWithTechnique)}{" "}
+                        <span className="font-sans text-[13px]" style={{ color: "var(--pc-ink-500)" }}>
+                          / unit
+                        </span>
+                      </span>
+                      <span className="text-xs" style={{ color: "var(--pc-ink-500)" }}>
+                        {quantity} units{technique ? ` · ${technique.technique}` : ""}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => goToStep("confirmation")}
+                      disabled={removingBackground}
+                      title={removingBackground ? "Removing the logo's background — one moment…" : undefined}
+                      className="w-full h-[46px] rounded-full text-sm font-medium bg-terracotta text-cream-light hover:enabled:bg-terracotta-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Next: Confirmation
+                    </button>
                   </div>
                 </div>
               </div>
@@ -3419,7 +3503,8 @@ export function ProductConfigurator({
           onUpload={handleLogoUpload}
           onReplace={handleLogoReplace}
           onRemove={clearLogo}
-          onCrop={() => setShowCropModal(true)}
+          onCrop={openCropModal}
+          cropPreparing={cropPreparing}
           removeWhiteMode={design.logoRemoveWhiteMode}
           onChangeRemoveWhiteMode={handleRemoveWhiteModeChange}
           isLowRes={logoIsLowRes}

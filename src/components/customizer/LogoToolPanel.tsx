@@ -28,6 +28,7 @@ export function LogoToolPanel({
   onReplace,
   onRemove,
   onCrop,
+  cropPreparing,
   removeWhiteMode,
   onChangeRemoveWhiteMode,
   isLowRes,
@@ -44,6 +45,10 @@ export function LogoToolPanel({
   onReplace: (file: File, dataUrl: string) => void;
   onRemove: () => void;
   onCrop: () => void;
+  // True while the current on-canvas rotation is being baked into the
+  // image's pixels before the crop modal opens (see ProductConfigurator's
+  // openCropModal) — near-instant for a typical logo, but still async.
+  cropPreparing?: boolean;
   removeWhiteMode: LogoRemoveWhiteMode;
   onChangeRemoveWhiteMode: (mode: LogoRemoveWhiteMode) => void;
   isLowRes: boolean;
@@ -190,8 +195,14 @@ export function LogoToolPanel({
                   }}
                 />
               </label>
-              <button type="button" onClick={onCrop} className="text-left font-medium underline underline-offset-2" style={{ color: "var(--pc-ink-950)" }}>
-                Crop
+              <button
+                type="button"
+                onClick={onCrop}
+                disabled={cropPreparing}
+                className="text-left font-medium underline underline-offset-2 disabled:opacity-50"
+                style={{ color: "var(--pc-ink-950)" }}
+              >
+                {cropPreparing ? "Preparing…" : "Crop"}
               </button>
               <button type="button" onClick={onRemove} className="text-left font-medium" style={{ color: "var(--pc-danger)" }}>
                 Remove

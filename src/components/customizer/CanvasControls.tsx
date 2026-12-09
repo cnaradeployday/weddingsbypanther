@@ -18,6 +18,7 @@ export function CanvasControls({
   gridOn,
   onToggleGrid,
   onReset,
+  orientation = "horizontal",
 }: {
   zoomPct: number;
   onZoomChange: (pct: number) => void;
@@ -27,12 +28,87 @@ export function CanvasControls({
   gridOn: boolean;
   onToggleGrid: () => void;
   onReset?: () => void;
+  // "vertical" packs the same controls into a narrow side rail instead of a
+  // wide floating pill — the pill's own flex-wrap otherwise stacks its
+  // buttons into an unreadable column whenever the canvas card is narrower
+  // than the pill's natural width (e.g. once a side rail eats into the
+  // canvas column's own width).
+  orientation?: "horizontal" | "vertical";
 }) {
   const stepZoom = (dir: 1 | -1) => {
     const idx = ZOOM_STEPS.findIndex((s) => s >= zoomPct);
     const nextIdx = dir === 1 ? Math.min(ZOOM_STEPS.length - 1, (idx === -1 ? ZOOM_STEPS.length - 1 : idx) + 1) : Math.max(0, idx - 1);
     onZoomChange(ZOOM_STEPS[nextIdx]);
   };
+
+  const minusIcon = (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+      <path d="M5 12h14" />
+    </svg>
+  );
+  const plusIcon = (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+      <path d="M5 12h14M12 5v14" />
+    </svg>
+  );
+
+  if (orientation === "vertical") {
+    const toggleBtn = (label: string, on: boolean, onClick: () => void) => (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={on}
+        className="h-9 w-full rounded-full text-[13px] font-medium transition-colors shrink-0"
+        style={{ background: on ? "var(--pc-ink-950)" : "transparent", color: on ? "#fff" : "var(--pc-ink-700)" }}
+      >
+        {label}
+      </button>
+    );
+    return (
+      <div
+        className="flex flex-col gap-1.5 p-2.5 rounded-2xl"
+        style={{ background: "rgba(255,255,255,0.86)", border: "1px solid var(--pc-border-subtle)", boxShadow: "var(--pc-shadow-sm)" }}
+      >
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="Zoom out" onClick={() => stepZoom(-1)} className="w-8 h-8 rounded-full grid place-items-center shrink-0 transition-colors hover:bg-[var(--pc-ink-50)]" style={{ color: "var(--pc-ink-700)" }}>
+            {minusIcon}
+          </button>
+          <label className="sr-only" htmlFor="zoom-select-v">
+            Zoom level
+          </label>
+          <select
+            id="zoom-select-v"
+            value={zoomPct}
+            onChange={(e) => onZoomChange(Number(e.target.value))}
+            className="flex-1 min-w-0 text-center text-[13px] bg-transparent"
+            style={{ color: "var(--pc-ink-950)" }}
+          >
+            {ZOOM_STEPS.map((s) => (
+              <option key={s} value={s}>
+                {s}%
+              </option>
+            ))}
+          </select>
+          <button type="button" aria-label="Zoom in" onClick={() => stepZoom(1)} className="w-8 h-8 rounded-full grid place-items-center shrink-0 transition-colors hover:bg-[var(--pc-ink-50)]" style={{ color: "var(--pc-ink-700)" }}>
+            {plusIcon}
+          </button>
+        </div>
+        <button type="button" onClick={onFit} className="h-9 w-full rounded-full text-[13px] transition-colors hover:bg-[var(--pc-ink-50)]" style={{ color: "var(--pc-ink-700)" }}>
+          Fit
+        </button>
+        {toggleBtn("Guides", guidesOn, onToggleGuides)}
+        {toggleBtn("Grid", gridOn, onToggleGrid)}
+        {onReset && (
+          <>
+            <span className="h-px w-full my-0.5 shrink-0" style={{ background: "var(--pc-ink-200)" }} aria-hidden="true" />
+            <button type="button" onClick={onReset} className="h-9 w-full rounded-full text-[13px] transition-colors hover:bg-[var(--pc-ink-50)]" style={{ color: "var(--pc-danger)" }}>
+              Reset
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
 
   const divider = <span className="w-px h-5 mx-0.5 shrink-0" style={{ background: "var(--pc-ink-200)" }} aria-hidden="true" />;
   const pillBtn = (extra = "") =>
