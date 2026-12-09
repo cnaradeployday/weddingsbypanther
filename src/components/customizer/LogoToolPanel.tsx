@@ -31,6 +31,7 @@ export function LogoToolPanel({
   cropPreparing,
   removeWhiteMode,
   onChangeRemoveWhiteMode,
+  removeWhiteModePreviews,
   isLowRes,
   sizeLabel,
   detectedColors,
@@ -51,6 +52,12 @@ export function LogoToolPanel({
   cropPreparing?: boolean;
   removeWhiteMode: LogoRemoveWhiteMode;
   onChangeRemoveWhiteMode: (mode: LogoRemoveWhiteMode) => void;
+  // "necesitamos meter estas 3 miniaturas para que se entiendan que hace
+  // cada boton" — a live thumbnail of THIS logo under each mode, rendered
+  // next to its option, so the difference is visible instead of only
+  // described in words. Undefined/null entries (still computing, or no
+  // logo yet) just render without a thumbnail.
+  removeWhiteModePreviews?: Partial<Record<LogoRemoveWhiteMode, string | null>>;
   isLowRes: boolean;
   sizeLabel: string | null;
   detectedColors: { hex: string; pct: number }[];
@@ -243,6 +250,24 @@ export function LogoToolPanel({
                     onChange={() => onChangeRemoveWhiteMode(opt.id)}
                     className="mt-0.5"
                   />
+                  {removeWhiteModePreviews?.[opt.id] && (
+                    // Checkered backdrop (the standard "this is transparent"
+                    // convention) so a mode that keys out most of the logo
+                    // doesn't just look like a blank white square.
+                    <span
+                      className="h-9 w-9 shrink-0 rounded-md overflow-hidden border"
+                      style={{
+                        borderColor: "var(--pc-ink-200)",
+                        backgroundColor: "#fff",
+                        backgroundImage:
+                          "conic-gradient(#e5e5e5 90deg, transparent 90deg 180deg, #e5e5e5 180deg 270deg, transparent 270deg)",
+                        backgroundSize: "8px 8px",
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a locally-generated data: URL, not something next/image's remote optimizer can handle */}
+                      <img src={removeWhiteModePreviews[opt.id]!} alt="" className="h-full w-full object-contain" />
+                    </span>
+                  )}
                   <span className="flex flex-col">
                     <span className="text-sm font-medium" style={{ color: "var(--pc-ink-950)" }}>
                       {opt.label}
