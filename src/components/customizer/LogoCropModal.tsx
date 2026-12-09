@@ -132,13 +132,26 @@ export function LogoCropModal({
       className="fixed inset-0 z-[200] flex items-center justify-center p-6"
       style={{ background: "var(--pc-ink-950)" }}
     >
-      <div className="bg-white rounded-2xl p-6 flex flex-col gap-4 max-w-lg w-full">
+      <div className="bg-white rounded-2xl p-6 flex flex-col gap-4 max-w-lg w-full max-h-[90vh]">
         <h2 className="font-serif text-2xl">Crop logo</h2>
-        <div
-          ref={frameRef}
-          className="relative bg-cream rounded-lg overflow-hidden"
-          style={{ aspectRatio: String(naturalAspect) }}
-        >
+        {/* "se ve demasiado cerca y no puedo hacer zoom out" — a tall/narrow
+            logo (e.g. a wide banner rotated 90°) has a naturalAspect well
+            under 1, and the frame below used to size itself at the modal's
+            full width regardless, which could make it many times taller
+            than the viewport with no way to see the whole thing. `items-
+            center` on this flex parent stops the frame from being stretched
+            to the parent's width, so it instead shrinks to fit BOTH
+            max-width and max-height while keeping its exact aspect ratio —
+            critical since any mismatch between the frame's rendered aspect
+            and the image's own would letterbox the image inside it, which
+            breaks the crop rect's 0-1 fractions (see the note below on
+            naturalAspect). */}
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center">
+          <div
+            ref={frameRef}
+            className="relative bg-cream rounded-lg overflow-hidden"
+            style={{ aspectRatio: String(naturalAspect), maxWidth: "100%", maxHeight: "100%" }}
+          >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={preview}
@@ -197,6 +210,7 @@ export function LogoCropModal({
               tabIndex={0}
               className="absolute -right-2.5 -bottom-2.5 h-5 w-5 rounded-full bg-white border-2 border-terracotta cursor-nwse-resize touch-none"
             />
+          </div>
           </div>
         </div>
         <div className="flex justify-end gap-2">
