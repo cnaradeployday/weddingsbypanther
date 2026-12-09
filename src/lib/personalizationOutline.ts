@@ -96,6 +96,15 @@ export type OutlineLayoutParams = {
   singleColorInk?: boolean;
   fontScale?: Partial<Record<ElemKey, number>>;
   rotations?: Partial<Record<ElemKey, number>>;
+  // How many of this call's canvasW/canvasH units equal one real
+  // millimeter — lets names/date/monogram be sized to a fixed physical mm
+  // target (matching buildArtworkImage's own pxPerMm-based sizing in
+  // personalizationComposite.ts) while keeping this function's math
+  // otherwise unit-agnostic. buildOutlineArtworkSvg's canvasW/canvasH are
+  // already real mm, so it leaves this at the default 1; the PDF builder's
+  // canvasW/canvasH are pre-converted to PDF points, so it passes
+  // PT_PER_MM here instead.
+  mmUnit?: number;
 };
 
 // The layout math shared by every print-ready export format (currently
@@ -122,6 +131,7 @@ export async function computeOutlineLayout({
   singleColorInk = false,
   fontScale = {},
   rotations = {},
+  mmUnit = 1,
 }: OutlineLayoutParams): Promise<OutlineLayoutItem[]> {
   const pos = (key: string, fallback: { x: number; y: number }) => positions[key] ?? fallback;
   // `positions` are stored as percentages *within the print zone's own
@@ -188,7 +198,14 @@ export async function computeOutlineLayout({
 
   if (monogram.trim()) {
     const { x: cx, y: cy } = toCanvasPoint("monogram", { x: 50, y: 15 });
-    const size = canvasH * 0.14 * (fontScale.monogram ?? 1);
+    // A fixed 6mm, matching buildArtworkImage's own pxPerMm*6 target
+    // (personalizationComposite.ts) — not canvasH*0.14. The old flat
+    // fraction-of-canvas-height estimate made sense before the live preview
+    // had physical mm data, but was silently sizing text to a totally
+    // different absolute size than what the customer actually approved on
+    // any zone whose height isn't close to ~45mm ("el archivo SVG... esta
+    // distinto a lo que veia y aprobo").
+    const size = 6 * mmUnit * (fontScale.monogram ?? 1);
     items.push({
       kind: "monogram",
       markup: monogramSvgInner(monogram, monogramColor ?? inkColor),
@@ -212,7 +229,9 @@ export async function computeOutlineLayout({
     // than that flat bound assumed, which was letting the text run past the
     // page boundary and get clipped there instead of shrinking to fit.
     const availableWidth = Math.max(1, 2 * Math.min(cx, canvasW - cx) * 0.98);
-    const fontSize = await fitFontSizeToWidth(trimmed, textFont, canvasH * 0.11 * (fontScale.names ?? 1), availableWidth);
+    // A fixed 5mm target, matching buildArtworkImage's pxPerMm*5 — see the
+    // monogram block above for why this can't be canvasH*0.11.
+    const fontSize = await fitFontSizeToWidth(trimmed, textFont, 5 * mmUnit * (fontScale.names ?? 1), availableWidth);
     const lineHeight = fontSize * 1.25;
 
     if (frame.trim()) {
@@ -248,7 +267,9 @@ export async function computeOutlineLayout({
     // See the "names" block above — bounded by the nearer edge from cx, not
     // a flat fraction of the full canvas width.
     const availableWidth = Math.max(1, 2 * Math.min(cx, canvasW - cx) * 0.98);
-    const fontSize = await fitFontSizeToWidth(trimmed, textFont, canvasH * 0.05 * (fontScale.date ?? 1), availableWidth, 0.08);
+    // A fixed 2.4mm target, matching buildArtworkImage's pxPerMm*2.4 — see
+    // the monogram block above for why this can't be canvasH*0.05.
+    const fontSize = await fitFontSizeToWidth(trimmed, textFont, 2.4 * mmUnit * (fontScale.date ?? 1), availableWidth, 0.08);
     const [d] = await textLinesToPathData([trimmed], textFont, fontSize, cx, [cy], fontSize * 0.08);
     if (d) {
       items.push({ kind: "text", ds: [d], color: dateColor ?? inkColor, cx, cy, rotationDeg: rotations.date ?? 0 });

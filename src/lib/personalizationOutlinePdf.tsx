@@ -17,7 +17,11 @@ export async function buildOutlinePdfDocument(params: OutlineLayoutParams) {
   const { canvasW, canvasH } = params;
   const canvasWpt = canvasW * PT_PER_MM;
   const canvasHpt = canvasH * PT_PER_MM;
-  const layout = await computeOutlineLayout({ ...params, canvasW: canvasWpt, canvasH: canvasHpt });
+  // mmUnit tells computeOutlineLayout how many of these point-space units
+  // equal one real mm, so its fixed physical-size text targets (5mm names,
+  // 6mm monogram, 2.4mm date) still come out right here instead of being
+  // interpreted as 5/6/2.4 raw points.
+  const layout = await computeOutlineLayout({ ...params, canvasW: canvasWpt, canvasH: canvasHpt, mmUnit: PT_PER_MM });
 
   return (
     <Document>

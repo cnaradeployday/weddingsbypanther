@@ -97,6 +97,26 @@ function colorDistance(a: { r: number; g: number; b: number }, b: { r: number; g
   );
 }
 
+export type Cmyk = { c: number; m: number; y: number; k: number };
+
+// Textbook RGB→CMYK (the simple subtractive conversion every print shop's
+// own calculator uses) — not a color-managed/ICC conversion, same
+// approximation caveat as nearestPantone below. Returned as whole
+// percentages (0-100), how a print spec sheet shows it.
+export function hexToCmyk(hex: string): Cmyk | null {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return null;
+  const r = rgb.r / 255;
+  const g = rgb.g / 255;
+  const b = rgb.b / 255;
+  const k = 1 - Math.max(r, g, b);
+  if (k >= 1) return { c: 0, m: 0, y: 0, k: 100 };
+  const c = (1 - r - k) / (1 - k);
+  const m = (1 - g - k) / (1 - k);
+  const y = (1 - b - k) / (1 - k);
+  return { c: Math.round(c * 100), m: Math.round(m * 100), y: Math.round(y * 100), k: Math.round(k * 100) };
+}
+
 export type PantoneMatch = { code: string; hex: string };
 
 // Nearest PANTONE Solid Coated reference to `hex`, by approximate visual

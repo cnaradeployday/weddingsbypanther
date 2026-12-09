@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { isEyeDropperSupported, pickColorWithEyedropper } from "@/lib/eyedropper";
 import { loadRecentColors, saveRecentColors, addRecentColor } from "@/lib/recentColors";
+import { hexToCmyk, nearestPantone } from "@/lib/pantoneMatch";
 
 // EDIT-07's color panel: swatch + picker, HEX field, eyedropper (hidden
 // where the browser doesn't support the EyeDropper API), and recent
@@ -28,6 +29,14 @@ export function ColorPicker({
   const [hexInput, setHexInput] = useState(value);
   const [recent, setRecent] = useState<string[]>([]);
   const eyedropperAvailable = isEyeDropperSupported();
+  // "cuando seleccionas del picker, podes mostrarlo en CMYK por default?" —
+  // the picker itself is the browser/OS's own native <input type="color">
+  // dialog below (R/G/B sliders are that dialog's own UI, outside this
+  // app's control — no browser exposes a CMYK mode for it), but whatever
+  // color comes back from it is immediately shown here in print terms too,
+  // same as the logo's detected colors.
+  const cmyk = hexToCmyk(value);
+  const pantone = nearestPantone(value);
 
   useEffect(() => {
     // localStorage isn't available during server render — read once the
@@ -149,6 +158,14 @@ export function ColorPicker({
             {value.toUpperCase()}
           </span>
         </div>
+        {cmyk && (
+          <div className="flex items-center justify-between text-[11px]" style={{ color: "var(--pc-ink-500)" }}>
+            <span>
+              CMYK {cmyk.c}/{cmyk.m}/{cmyk.y}/{cmyk.k}
+            </span>
+            {pantone && <span>{pantone.code} (closest match)</span>}
+          </div>
+        )}
         <input
           type="text"
           value={hexInput}
