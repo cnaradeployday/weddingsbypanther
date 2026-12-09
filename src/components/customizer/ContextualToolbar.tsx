@@ -50,6 +50,7 @@ export function ContextualToolbar({
   deletable,
   colorEditable,
   trailing,
+  orientation = "horizontal",
 }: {
   elemType: ElemKey;
   rotationDeg: number;
@@ -65,9 +66,113 @@ export function ContextualToolbar({
   colorEditable: boolean;
   // Type-specific extra controls (font name button + size for text, etc.)
   trailing?: React.ReactNode;
+  // "eso tambien tiene que salir de ahi, y pasar a la derecha con el resto
+  // de las herramientas" — docked in the side rail instead of floating
+  // over the canvas, this toolbar needs a narrow stacked layout instead of
+  // the wide pill built for floating above the selected element.
+  orientation?: "horizontal" | "vertical";
 }) {
   const [showAlignMenu, setShowAlignMenu] = useState(false);
   const [showRotateMenu, setShowRotateMenu] = useState(false);
+  if (orientation === "vertical") {
+    return (
+      <div role="toolbar" aria-label={`${elemType} options`} className="flex flex-col gap-2">
+        {trailing}
+        <label className="flex items-center gap-1.5 text-xs" style={{ color: "var(--pc-ink-700)" }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-3-6.7" />
+            <path d="M21 3v6h-6" />
+          </svg>
+          <span className="sr-only">Rotation in degrees</span>
+          <input
+            type="number"
+            value={Math.round(rotationDeg)}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) onChangeRotation(Math.max(-180, Math.min(180, v)));
+            }}
+            className="w-full min-w-0 bg-transparent border rounded-md px-1.5 py-1 text-xs"
+            style={{ borderColor: "var(--pc-border-subtle)" }}
+            aria-label="Rotation in degrees"
+          />
+          <span>°</span>
+        </label>
+        <div className="flex gap-1">
+          {QUICK_ROTATE_STEPS.map((step) => (
+            <button
+              key={step}
+              type="button"
+              onClick={() => onChangeRotation(wrapDeg(rotationDeg + step))}
+              className="flex-1 h-7 rounded-md text-[11px] font-medium hover:bg-[var(--pc-ink-50)]"
+              style={{ color: "var(--pc-ink-700)", border: "1px solid var(--pc-border-subtle)" }}
+            >
+              +{step}°
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-[10px] uppercase tracking-wide" style={{ color: "var(--pc-ink-500)" }}>
+            Align horizontal
+          </span>
+          <div className="flex rounded-md overflow-hidden" style={{ border: "1px solid var(--pc-border-subtle)" }}>
+            {H_ALIGNS.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => onAlign("horizontal", a.id)}
+                className="flex-1 h-7 text-[11px] hover:bg-[var(--pc-ink-50)]"
+                style={{ color: "var(--pc-ink-700)" }}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-[10px] uppercase tracking-wide" style={{ color: "var(--pc-ink-500)" }}>
+            Align vertical
+          </span>
+          <div className="flex rounded-md overflow-hidden" style={{ border: "1px solid var(--pc-border-subtle)" }}>
+            {V_ALIGNS.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => onAlign("vertical", a.id)}
+                className="flex-1 h-7 text-[11px] hover:bg-[var(--pc-ink-50)]"
+                style={{ color: "var(--pc-ink-700)" }}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {colorEditable && onChangeColor && (
+          <label className="flex items-center gap-2 text-xs" style={{ color: "var(--pc-ink-700)" }}>
+            <input
+              type="color"
+              value={color ?? "#1a1a1a"}
+              onChange={(e) => onChangeColor(e.target.value)}
+              className="h-6 w-6 rounded-full border-none p-0 bg-transparent cursor-pointer"
+            />
+            Color
+          </label>
+        )}
+        {deletable && onDelete && (
+          <button
+            type="button"
+            onClick={onDelete}
+            className="h-8 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-[var(--pc-ink-50)]"
+            style={{ color: "var(--pc-danger)", border: "1px solid var(--pc-border-subtle)" }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+            </svg>
+            Delete
+          </button>
+        )}
+      </div>
+    );
+  }
   return (
     <div
       role="toolbar"

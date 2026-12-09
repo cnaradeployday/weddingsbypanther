@@ -57,7 +57,7 @@ const TOOL_ICONS: Record<ToolId, React.ReactNode> = {
   ),
 };
 
-const TOOL_LABELS: Record<ToolId, string> = {
+export const TOOL_LABELS: Record<ToolId, string> = {
   names: "Text",
   logo: "Logo",
   frame: "Frame",

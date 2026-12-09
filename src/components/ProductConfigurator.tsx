@@ -54,7 +54,7 @@ import {
   type ElemKey,
   type ElemPos,
 } from "./customizer/types";
-import { ToolRail, type ToolId } from "./customizer/ToolRail";
+import { ToolRail, TOOL_LABELS, type ToolId } from "./customizer/ToolRail";
 import { CanvasControls } from "./customizer/CanvasControls";
 import { ContextualToolbar } from "./customizer/ContextualToolbar";
 import { LayersPanel } from "./customizer/LayersPanel";
@@ -66,7 +66,7 @@ import { LogoCropModal } from "./customizer/LogoCropModal";
 import { QrToolPanel } from "./customizer/QrToolPanel";
 import { useKeyboardShortcuts } from "./customizer/useKeyboardShortcuts";
 import { KeyboardShortcutsHelp } from "./customizer/KeyboardShortcutsHelp";
-import { StepIndicator, MobileStepIndicator, type FlowStep } from "./customizer/StepIndicator";
+import type { FlowStep } from "./customizer/StepIndicator";
 import { RecoveryModal } from "./customizer/RecoveryModal";
 import { SaveDraftModal } from "./customizer/SaveDraftModal";
 import { generateThumbnail } from "@/lib/imageThumbnail";
@@ -320,19 +320,6 @@ export function ProductConfigurator({
     },
     [pathname, router, searchParams]
   );
-  // Every step the shopper has already visited stays clickable in the step
-  // indicator with a check mark (the least presumptuous reading of
-  // "completed steps show a check" — this package's own rule is to never
-  // invent a stricter definition than the doc gives). Adjusted directly
-  // during render (React's own pattern for "state that depends on a prop
-  // changing") rather than in an effect, which would cause an extra render.
-  const [visitedSteps, setVisitedSteps] = useState<Set<FlowStep>>(() => new Set([step]));
-  const [stepTrackedFor, setStepTrackedFor] = useState(step);
-  if (step !== stepTrackedFor) {
-    setStepTrackedFor(step);
-    setVisitedSteps((prev) => new Set(prev).add(step));
-  }
-
   // If the customer arrived here by tapping a suggested product on another
   // product's page, pick up the names/date/monogram/logo they'd already
   // entered there instead of starting blank — read once, synchronously, as
@@ -2652,7 +2639,7 @@ export function ProductConfigurator({
           </div>
         </div>
       </div>
-      {activeElem &&
+      {showFloatingControls && activeElem &&
         (() => {
           const toolbar = renderContextualToolbarFor(activeElem);
           if (!toolbar) return null;
@@ -2720,7 +2707,7 @@ export function ProductConfigurator({
     </div>
   );
 
-  const renderContextualToolbarFor = (key: ElemKey) => {
+  const renderContextualToolbarFor = (key: ElemKey, orientation: "horizontal" | "vertical" = "horizontal") => {
     if (!isElemPresent(design, key) || design.locked[key]) return null;
     const colorFor: Record<ElemKey, string> = {
       names: effectiveNamesColor,
@@ -2800,6 +2787,7 @@ export function ProductConfigurator({
         }}
         deletable={key !== "names"}
         onDelete={() => removeElement(key)}
+        orientation={orientation}
       />
     );
   };
@@ -2966,40 +2954,36 @@ export function ProductConfigurator({
           className="flex flex-col overflow-hidden"
           style={{ background: "var(--pc-ink-50)", borderRadius: 20, border: `1px solid var(--pc-border-subtle)`, boxShadow: "var(--pc-shadow-sm)" }}
         >
-          {/* Top bar (EDIT-01 / FLOW-01) — restyled per the iOS Product
-              Customizer redesign: sticky, blurred, grid header with a
-              centered step segmented control (see design_handoff_
-              product_customizer/README.md). */}
+          {/* Top bar (EDIT-01 / FLOW-01) — slimmed down per "sacar la barra
+              de arriba... y ese espacio lo comemos para que se vea mas
+              grande el producto": name on the left, tools on the right, no
+              center step control (the side rail's own "Next: Confirmation"
+              button and the back arrow below handle step navigation), and a
+              much shorter bar so the canvas gets the reclaimed height. */}
           <header
-            className="flex flex-col gap-2 shrink-0 px-4 py-3 md:h-14 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-3 md:py-0"
+            className="flex items-center justify-between gap-3 shrink-0 px-4 py-2"
             style={{ background: "rgba(255,255,255,0.8)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderBottom: "1px solid var(--pc-ink-100)" }}
           >
-            <div className="flex items-center justify-between gap-3 md:contents">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => window.history.back()}
-                  aria-label="Back"
-                  className="h-8 w-8 rounded-full flex items-center justify-center shrink-0 transition-colors hover:bg-[var(--pc-ink-50)]"
-                  style={{ color: "var(--color-terracotta-dark)" }}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m15 18-6-6 6-6" />
-                  </svg>
-                </button>
-                <div className="flex flex-col min-w-0 leading-tight">
-                  <span className="font-serif text-[15px] truncate" style={{ color: "var(--pc-ink-950)" }}>
-                    {product.name}
-                  </span>
-                  <span className="text-xs truncate" style={{ color: "var(--pc-ink-500)" }}>
-                    {product.categoryName} · {product.supplierName}
-                  </span>
-                </div>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => (step === "confirmation" ? goToStep("design") : window.history.back())}
+                aria-label="Back"
+                className="h-8 w-8 rounded-full flex items-center justify-center shrink-0 transition-colors hover:bg-[var(--pc-ink-50)]"
+                style={{ color: "var(--color-terracotta-dark)" }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+              </button>
+              <div className="flex flex-col min-w-0 leading-tight">
+                <span className="font-serif text-[15px] truncate" style={{ color: "var(--pc-ink-950)" }}>
+                  {product.name}
+                </span>
+                <span className="text-xs truncate" style={{ color: "var(--pc-ink-500)" }}>
+                  {product.categoryName} · {product.supplierName}
+                </span>
               </div>
-              <MobileStepIndicator step={step} />
-            </div>
-            <div className="hidden md:flex justify-self-center">
-              <StepIndicator step={step} completedSteps={visitedSteps} onSelectStep={goToStep} />
             </div>
             <div className="flex items-center gap-1 shrink-0 justify-end">
               <span className="hidden md:flex items-center gap-1.5 text-xs mr-2" style={{ color: "var(--pc-ink-500)" }}>
@@ -3221,6 +3205,20 @@ export function ProductConfigurator({
                       </div>
                     </div>
                   )}
+
+                  {activeElem &&
+                    (() => {
+                      const toolbar = renderContextualToolbarFor(activeElem, "vertical");
+                      if (!toolbar) return null;
+                      return (
+                        <div className="flex flex-col gap-2 pt-2" style={{ borderTop: "1px solid var(--pc-border-subtle)" }}>
+                          <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--pc-ink-500)" }}>
+                            {TOOL_LABELS[activeElem]}
+                          </span>
+                          {toolbar}
+                        </div>
+                      );
+                    })()}
 
                   <CanvasControls
                     orientation="vertical"
