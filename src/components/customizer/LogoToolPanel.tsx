@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { fileToDataUrl } from "@/lib/dataUrl";
-import { nearestPantone } from "@/lib/pantoneMatch";
+import { nearestPantone, hexToCmyk } from "@/lib/pantoneMatch";
 import { isPdfLikeFile, renderPdfFirstPageToDataUrl } from "@/lib/pdfToImage";
 import type { LogoRemoveWhiteMode } from "./types";
 
@@ -86,7 +86,10 @@ export function LogoToolPanel({
   // which used to show as two separate, confusingly-small chips instead of
   // one chip with their combined share.
   const pantoneGroups = useMemo(() => {
-    const groups = new Map<string, { code: string; hex: string; pct: number; sourceCount: number }>();
+    const groups = new Map<
+      string,
+      { code: string; hex: string; pct: number; sourceCount: number; detectedHex: string; detectedPct: number }
+    >();
     const unmatched: { hex: string; pct: number }[] = [];
     for (const c of detectedColors) {
       const pantone = nearestPantone(c.hex);
@@ -98,8 +101,16 @@ export function LogoToolPanel({
       if (existing) {
         existing.pct += c.pct;
         existing.sourceCount += 1;
+        // Keeps the CMYK readout anchored to the single real logo color
+        // that dominates this group, not the Pantone reference swatch —
+        // "el CMYK equivalente" means the equivalent of what's actually in
+        // the artwork, not of the suggested ink.
+        if (c.pct > existing.detectedPct) {
+          existing.detectedHex = c.hex;
+          existing.detectedPct = c.pct;
+        }
       } else {
-        groups.set(pantone.code, { code: pantone.code, hex: pantone.hex, pct: c.pct, sourceCount: 1 });
+        groups.set(pantone.code, { code: pantone.code, hex: pantone.hex, pct: c.pct, sourceCount: 1, detectedHex: c.hex, detectedPct: c.pct });
       }
     }
     return { matched: Array.from(groups.values()).sort((a, b) => b.pct - a.pct), unmatched };
@@ -304,6 +315,12 @@ export function LogoToolPanel({
                   const isSelected = isSingleMode
                     ? !!selectedInkColor && nearestPantone(selectedInkColor)?.code === group.code
                     : !!selectedPantoneHexes?.some((hex) => nearestPantone(hex)?.code === group.code);
+                  // "que muestre el CMYK equivalente y debajo el pantone
+                  // sugerido" — CMYK of the color actually detected in the
+                  // artwork (detectedHex), with the Pantone match (which is
+                  // itself only an approximation — see nearestPantone)
+                  // underneath it, in that order.
+                  const cmyk = hexToCmyk(group.detectedHex);
                   return (
                     <button
                       key={group.code}
@@ -317,14 +334,15 @@ export function LogoToolPanel({
                       style={{ border: `1px solid ${isSelected ? "var(--color-terracotta)" : "var(--pc-ink-100)"}`, background: isSelected ? "var(--pc-ink-50)" : "transparent" }}
                     >
                       <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: group.hex, border: "1px solid var(--pc-ink-200)" }} />
-                        {group.code} · {Math.round(group.pct)}%
+                        <span className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: group.detectedHex, border: "1px solid var(--pc-ink-200)" }} />
+                        {cmyk ? `CMYK ${cmyk.c}/${cmyk.m}/${cmyk.y}/${cmyk.k}` : group.detectedHex.toUpperCase()} · {Math.round(group.pct)}%
                         {isSelected && (
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--color-terracotta)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <path d="M20 6 9 17l-5-5" />
                           </svg>
                         )}
                       </span>
+                      <span style={{ color: "var(--pc-ink-500)" }}>{group.code} (closest Pantone match)</span>
                       <span style={{ color: "var(--pc-ink-500)" }}>
                         {group.sourceCount > 1 ? `${group.sourceCount} shades combined · ` : ""}
                         <span className="text-[10px]">{isSelected ? "used for this order" : "approximate — tap to use"}</span>
@@ -332,16 +350,21 @@ export function LogoToolPanel({
                     </button>
                   );
                 })}
-                {pantoneGroups.unmatched.map((c) => (
-                  <span
-                    key={c.hex}
-                    className="inline-flex items-center gap-1.5 text-[11px] rounded-xl px-2 py-1.5"
-                    style={{ border: "1px solid var(--pc-ink-100)", color: "var(--pc-ink-500)" }}
-                  >
-                    <span className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: c.hex, border: "1px solid var(--pc-ink-200)" }} />
-                    {c.hex.toUpperCase()} · {c.pct}%
-                  </span>
-                ))}
+                {pantoneGroups.unmatched.map((c) => {
+                  const cmyk = hexToCmyk(c.hex);
+                  return (
+                    <span
+                      key={c.hex}
+                      className="inline-flex flex-col gap-0.5 text-[11px] rounded-xl px-2 py-1.5"
+                      style={{ border: "1px solid var(--pc-ink-100)", color: "var(--pc-ink-500)" }}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: c.hex, border: "1px solid var(--pc-ink-200)" }} />
+                        {cmyk ? `CMYK ${cmyk.c}/${cmyk.m}/${cmyk.y}/${cmyk.k}` : c.hex.toUpperCase()} · {c.pct}%
+                      </span>
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}
