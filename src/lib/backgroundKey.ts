@@ -163,3 +163,110 @@ export function keyOutWhiteBackgroundConnectedToEdge(
   }
   return removed > 0;
 }
+
+// Bigger enclosed islands of the background color are left solid instead
+// of keyed out — see keyOutWhiteBackgroundSmart below for why.
+const HOLE_AREA_RATIO = 0.12;
+
+function floodFillIsland(
+  matchesBg: (px: number) => boolean,
+  visited: Uint8Array,
+  width: number,
+  height: number,
+  start: number
+): number[] {
+  const island = [start];
+  let head = 0;
+  while (head < island.length) {
+    const px = island[head++];
+    const x = px % width;
+    const y = (px - x) / width;
+    const neighbors: [number, number][] = [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ];
+    for (const [nx, ny] of neighbors) {
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+      const npx = ny * width + nx;
+      if (!visited[npx] && matchesBg(npx)) {
+        visited[npx] = 1;
+        island.push(npx);
+      }
+    }
+  }
+  return island;
+}
+
+// "fijate que me toma el blanco interno del logo y me lo cala... se que
+// este logo es raro por que tiene un blanco adentro que el sistema lo
+// interpreta como blanco de fondo" — unconditionally keying out EVERY
+// pixel matching the background color (keyOutWhiteBackground above) treats
+// a deliberate interior shape drawn in that same flat color (e.g. a white
+// arrow icon inside a red circle) exactly like a letter's counter hole,
+// cutting a hole clean through artwork that was never meant to be
+// transparent. Telling "this enclosed region is a letter's hole" apart
+// from "this enclosed region IS the artwork" can't be done with certainty
+// without real image understanding, but size is a simple, effective
+// proxy: a letter's counter is always a small sliver of the whole image,
+// while an interior shape big enough to deliberately draw takes up a much
+// larger share of it. Keys out the border-connected background exactly
+// like keyOutWhiteBackgroundConnectedToEdge, then also keys out any
+// enclosed island smaller than HOLE_AREA_RATIO of the total image area
+// (small holes), while leaving bigger enclosed islands solid.
+export function keyOutWhiteBackgroundSmart(
+  data: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  tolerance = 32
+): boolean {
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 250) return false;
+  }
+  const bg = detectBackgroundColor(data, width, height);
+  if (!bg) return false;
+
+  const matchesBg = (px: number) => isCloseToColor(data, px * 4, bg, tolerance);
+  const total = width * height;
+  const visited = new Uint8Array(total);
+  let removed = 0;
+
+  const keyOutIsland = (island: number[]) => {
+    for (const px of island) {
+      data[px * 4 + 3] = 0;
+      removed++;
+    }
+  };
+
+  // Border-connected background: always keyed out, whatever its size.
+  for (let x = 0; x < width; x++) {
+    for (const y of [0, height - 1]) {
+      const px = y * width + x;
+      if (!visited[px] && matchesBg(px)) {
+        visited[px] = 1;
+        keyOutIsland(floodFillIsland(matchesBg, visited, width, height, px));
+      }
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    for (const x of [0, width - 1]) {
+      const px = y * width + x;
+      if (!visited[px] && matchesBg(px)) {
+        visited[px] = 1;
+        keyOutIsland(floodFillIsland(matchesBg, visited, width, height, px));
+      }
+    }
+  }
+
+  // Every remaining matching pixel belongs to some enclosed island — key
+  // it out only if that island is small enough to be a hole.
+  for (let i = 0; i < total; i++) {
+    if (visited[i] || !matchesBg(i)) continue;
+    visited[i] = 1;
+    const island = floodFillIsland(matchesBg, visited, width, height, i);
+    if (island.length / total <= HOLE_AREA_RATIO) keyOutIsland(island);
+  }
+
+  return removed > 0;
+}

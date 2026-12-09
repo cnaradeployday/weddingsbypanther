@@ -19,7 +19,7 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const REMOVE_WHITE_OPTIONS: { id: LogoRemoveWhiteMode; label: string; hint: string }[] = [
   { id: "never", label: "Never", hint: "Keep the logo exactly as uploaded." },
   { id: "background", label: "Background only", hint: "Removes the detected background color around the edges, keeps that color where it appears inside the logo." },
-  { id: "all", label: "All background color", hint: "Removes every area matching the detected background color, including inside letters." },
+  { id: "all", label: "All background color", hint: "Removes the background plus small gaps like letter counters; bigger shapes drawn in that same color are kept." },
 ];
 
 export function LogoToolPanel({

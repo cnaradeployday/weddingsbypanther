@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { keyOutWhiteBackground, keyOutWhiteBackgroundConnectedToEdge } from "./backgroundKey";
+import { keyOutWhiteBackground, keyOutWhiteBackgroundConnectedToEdge, keyOutWhiteBackgroundSmart } from "./backgroundKey";
 
 // Builds a flat RGBA buffer for a WxH image from a 2D grid of "W" (white)
 // or "K" (black), all fully opaque — enough to exercise the flood-fill
@@ -80,6 +80,60 @@ describe("keyOutWhiteBackgroundConnectedToEdge (Background only)", () => {
     const { data, width, height } = buildImage(["WWW", "WKW", "WWW"]);
     data[3] = 0; // give the first pixel real (non-255) alpha
     const changed = keyOutWhiteBackgroundConnectedToEdge(data, width, height);
+    expect(changed).toBe(false);
+  });
+});
+
+describe("keyOutWhiteBackgroundSmart (All background color, size-aware)", () => {
+  // 10x10: a white border (the real background, connected to the edge),
+  // a black ring, and two enclosed white islands inside it — a small
+  // single-pixel "hole" (like a letter's counter) and a big 4x4 square
+  // (16% of the image, like a deliberate icon drawn in the background
+  // color — the "blanco adentro" from the bug report).
+  const FIXTURE = [
+    "WWWWWWWWWW",
+    "WKKKKKKKKW",
+    "WKWWWWKKKW",
+    "WKWWWWKKKW",
+    "WKWWWWKKKW",
+    "WKWWWWKKKW",
+    "WKKKKKKKKW",
+    "WKKKKKKWKW",
+    "WKKKKKKKKW",
+    "WWWWWWWWWW",
+  ];
+
+  it("keys out the border-connected background", () => {
+    const { data, width, height } = buildImage(FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    expect(data[0 * 4 + 3]).toBe(0);
+  });
+
+  it("keys out a small enclosed hole, same as All background color", () => {
+    const { data, width, height } = buildImage(FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const holeAlpha = data[(7 * width + 7) * 4 + 3];
+    expect(holeAlpha).toBe(0);
+  });
+
+  it("leaves a big enclosed shape in the background color intact", () => {
+    const { data, width, height } = buildImage(FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const squareAlpha = data[(3 * width + 3) * 4 + 3];
+    expect(squareAlpha).toBe(255);
+  });
+
+  it("does not touch opaque (non-background) pixels", () => {
+    const { data, width, height } = buildImage(FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const ringAlpha = data[(1 * width + 1) * 4 + 3];
+    expect(ringAlpha).toBe(255);
+  });
+
+  it("no-ops on an image that already has real transparency", () => {
+    const { data, width, height } = buildImage(["WWW", "WKW", "WWW"]);
+    data[3] = 0;
+    const changed = keyOutWhiteBackgroundSmart(data, width, height);
     expect(changed).toBe(false);
   });
 });

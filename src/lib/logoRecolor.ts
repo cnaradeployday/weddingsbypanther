@@ -1,6 +1,6 @@
 "use client";
 
-import { keyOutWhiteBackground, keyOutWhiteBackgroundConnectedToEdge } from "./backgroundKey";
+import { keyOutWhiteBackground, keyOutWhiteBackgroundConnectedToEdge, keyOutWhiteBackgroundSmart } from "./backgroundKey";
 import type { LogoRemoveWhiteMode } from "@/components/customizer/types";
 
 // Flattens an uploaded logo into a solid silhouette filled with `hex`,
@@ -52,8 +52,9 @@ export function removeLogoBackground(dataUrl: string): Promise<string> {
 // EDIT-11's three "Remove white" options: Never (return the upload
 // untouched), Background only (key just the region connected to the
 // image's outer edge, preserving white fully enclosed inside the
-// artwork), All white (the original, more aggressive behavior — every
-// near-white pixel anywhere).
+// artwork), All background color (the same, plus small enclosed holes
+// like a letter's counter — see keyOutWhiteBackgroundSmart for why a big
+// enclosed shape in that same color is left alone instead of cut out too).
 export function removeLogoBackgroundByMode(dataUrl: string, mode: LogoRemoveWhiteMode): Promise<string> {
   if (mode === "never") return Promise.resolve(dataUrl);
   return new Promise((resolve, reject) => {
@@ -72,7 +73,7 @@ export function removeLogoBackgroundByMode(dataUrl: string, mode: LogoRemoveWhit
       const changed =
         mode === "background"
           ? keyOutWhiteBackgroundConnectedToEdge(imageData.data, canvas.width, canvas.height)
-          : keyOutWhiteBackground(imageData.data, canvas.width, canvas.height);
+          : keyOutWhiteBackgroundSmart(imageData.data, canvas.width, canvas.height);
       if (!changed) {
         resolve(dataUrl);
         return;
