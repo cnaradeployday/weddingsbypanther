@@ -202,6 +202,67 @@ function useElementSize<T extends HTMLElement>() {
   return [ref, size] as const;
 }
 
+// The design-step editor is built as a single-viewport app shell: a side
+// panel and the canvas share one editing frame below the store header, each
+// column scrolling internally once that frame's height is fixed (every
+// column below pairs `min-h-0` with its own `overflow-y-auto`/
+// `overflow-hidden`). But StorefrontLayout's own wrapper only sets
+// `min-h-screen` — ordinary storefront pages need to grow past one viewport
+// and scroll normally — so this frame has never actually had a bounded
+// height to flex against: its real rendered height was just "however tall
+// the tallest column's content needs," which silently changed every time a
+// shopper switched tools (Logo's longer panel vs. Technique's shorter one),
+// resizing the product photo along with it even though the zoom percentage
+// shown never changed. "el tamaño del producto cambia cuando paso de una
+// herramienta a la otra". Measuring this element's own distance from the
+// top of the viewport and pinning its height there (instead of leaving it
+// to flex-grow against an unbounded ancestor) makes it a real constraint
+// the columns below can finally scroll against, independent of which tool
+// panel happens to be open.
+function useViewportFillHeight<T extends HTMLElement>(minPx: number, deps: React.DependencyList) {
+  const elRef = useRef<T | null>(null);
+  const [height, setHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    const update = () => {
+      const el = elRef.current;
+      if (!el) return;
+      // getBoundingClientRect().top is relative to the CURRENT scroll
+      // position, not the document — and the page briefly scrolls to
+      // wherever focus/the "Personalize" transition left it before
+      // settling back to the top, so a plain `.top` reading taken in that
+      // transient window (verified via a console.log: top -233.5 at
+      // scrollY 331, i.e. the same 97.5 the page settles at) froze a
+      // height computed against a scroll position that had already
+      // scrolled most of this very element past the top of the viewport.
+      // Adding scrollY back converts it to a document-relative offset that
+      // doesn't care what the scroll position happened to be at the
+      // moment this ran.
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setHeight(Math.max(minPx, Math.floor(window.innerHeight - top)));
+    };
+    update();
+    window.addEventListener("resize", update);
+    // The store header above this frame (planner logo/name, business-type
+    // badge) renders async and can still be loading its image when the
+    // measurement above runs, settling at a taller height moments later —
+    // freezing `top` from that first measurement left the frame taller
+    // than the viewport, with its content hugging the top and a dead gap
+    // below. Re-measuring whenever the document's own layout shifts (an
+    // image loading in, anything above resizing) keeps `top` — and so this
+    // frame's height — in sync with wherever things actually settle.
+    const bodyObserver = new ResizeObserver(update);
+    bodyObserver.observe(document.body);
+    return () => {
+      window.removeEventListener("resize", update);
+      bodyObserver.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  return [elRef, height] as const;
+}
+
 function makeDefaultDesign(isMerchandise: boolean, zoneForDefaults?: Zone): Design {
   return {
     // Was "Your Company" for merchandise — a placeholder pre-filled into a
@@ -2329,6 +2390,7 @@ export function ProductConfigurator({
   // (not just the logo — every element on the canvas).
   const [downloadingOutline, setDownloadingOutline] = useState(false);
   const [outlineError, setOutlineError] = useState<string | null>(null);
+  const [editorFrameRef, editorFrameHeight] = useViewportFillHeight<HTMLDivElement>(480, [step, !!outlineError]);
   const handleDownloadOutline = useCallback(
     async (format: "svg" | "pdf") => {
       setOutlineError(null);
@@ -3196,8 +3258,20 @@ export function ProductConfigurator({
 
       {product.personalizable ? (
         <div
+          ref={editorFrameRef}
           className="flex flex-col overflow-hidden flex-1 min-h-0"
-          style={{ background: "var(--pc-ink-50)", borderRadius: 20, border: `1px solid var(--pc-border-subtle)`, boxShadow: "var(--pc-shadow-sm)" }}
+          style={{
+            background: "var(--pc-ink-50)",
+            borderRadius: 20,
+            border: `1px solid var(--pc-border-subtle)`,
+            boxShadow: "var(--pc-shadow-sm)",
+            // `flex-1` (flex: 1 1 0%) makes the className's flex-basis win
+            // over a plain `height` style for sizing along the main axis —
+            // `flex: none` overrides all three longhands so the measured
+            // height actually takes effect instead of being silently
+            // discarded by the flex algorithm.
+            ...(editorFrameHeight != null ? { flex: "none", height: editorFrameHeight } : {}),
+          }}
         >
           {/* "NECESITO QUE EL NOMBRE DEL ARTICULO BAJE, QUE LAS
               HERRAMIENTAS... BAJEN Y QUE ESE RENGLÓN DESAPAREZCA PARA QUE
