@@ -350,13 +350,7 @@ function isGradientHighlight(
 // (never touching the image border) that's normally the only ink it
 // borders at all. Falls back to the whole canvas on the degenerate case of
 // no ink neighbor at all (shouldn't happen for a real enclosed island).
-function enclosingInkArea(
-  island: number[],
-  labels: Int32Array,
-  boxArea: number[],
-  width: number,
-  height: number
-): number {
+function findEnclosingInk(island: number[], labels: Int32Array, width: number, height: number): number {
   const counts = new Map<number, number>();
   for (const px of island) {
     const x = px % width;
@@ -382,6 +376,63 @@ function enclosingInkArea(
       bestId = id;
     }
   }
+  return bestId;
+}
+
+// "1) arrow se sigue viendo mal... borra una parte de la flecha interna del
+// logo porque identifica que es blanco... esta bien que calo el interior de
+// la O pero esta mal que tambien haya calado el interior de la flecha" — the
+// Arrow icon's own white arrowhead sits inside the red circle at a ratio
+// (~14% of the circle's own bounding box) that lands squarely in the same
+// range real letter counters occupy (a round "o" here measured ~20%, but a
+// bold font's tighter counters can run lower) — there is no size threshold
+// that cleanly separates them, confirmed by testing the real uploaded
+// artwork directly. But the *shape* of the two differs even when their size
+// doesn't: a round or oval counter fills most of its own bounding box
+// (~0.6–1.0, since an ellipse is close to a rectangle), while an arrow,
+// chevron, or similar angular icon glyph is pointed and fills much less of
+// its own box (~0.35–0.55) — the same test confirmed this arrow measured
+// 0.48 against every real counter in this exact wordmark measuring 0.6+.
+//
+// A thin triangular letter counter (a condensed "A") can fall in that same
+// low range, so this only applies when the hole's own component is also
+// clearly the *dominant* shape in a multi-part lockup — at least twice the
+// bounding-box area of every other ink component in the image. An ordinary
+// wordmark's letters are all similarly sized, so no single glyph stands out
+// this way; a lone monogram letter has no second component to compare
+// against at all and is excluded outright, so "AHORA QUEDA PEOR... NO CALA
+// LA O"-style single-letter logos are unaffected. Only an icon that's
+// unambiguously bigger than everything else next to it — exactly an
+// icon-next-to-a-wordmark lockup — qualifies.
+const DOMINANT_COMPONENT_RATIO = 2;
+const HOLE_COMPACTNESS_RATIO = 0.6;
+
+function isAngularIconFeature(island: number[], labels: Int32Array, boxArea: number[], width: number, height: number): boolean {
+  const enclosingId = findEnclosingInk(island, labels, width, height);
+  if (enclosingId === -1) return false;
+  const enclosingArea = boxArea[enclosingId];
+  let secondLargestOther = -1;
+  for (let id = 0; id < boxArea.length; id++) {
+    if (id === enclosingId) continue;
+    if (boxArea[id] > secondLargestOther) secondLargestOther = boxArea[id];
+  }
+  if (secondLargestOther === -1 || enclosingArea < secondLargestOther * DOMINANT_COMPONENT_RATIO) return false;
+
+  let minX = width, maxX = -1, minY = height, maxY = -1;
+  for (const px of island) {
+    const x = px % width;
+    const y = (px - x) / width;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const ownBbox = (maxX - minX + 1) * (maxY - minY + 1);
+  return island.length / ownBbox < HOLE_COMPACTNESS_RATIO;
+}
+
+function enclosingInkArea(island: number[], labels: Int32Array, boxArea: number[], width: number, height: number): number {
+  const bestId = findEnclosingInk(island, labels, width, height);
   return bestId === -1 ? width * height : boxArea[bestId];
 }
 
@@ -489,6 +540,7 @@ export function keyOutWhiteBackgroundSmart(
     const holeDenominator = Math.max(enclosingInkArea(island, labels, boxArea, width, height), artworkFloor);
     if (island.length / holeDenominator > HOLE_AREA_RATIO) continue;
     if (isGradientHighlight(island, data, bg, tolerance, width, height)) continue;
+    if (isAngularIconFeature(island, labels, boxArea, width, height)) continue;
     keyOutIsland(island);
   }
 
