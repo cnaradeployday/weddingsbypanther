@@ -208,10 +208,14 @@ function labelInkComponents(
   matchesBg: (px: number) => boolean,
   width: number,
   height: number
-): { labels: Int32Array; boxArea: number[] } {
+): { labels: Int32Array; boxArea: number[]; combinedBoxArea: number } {
   const total = width * height;
   const labels = new Int32Array(total).fill(-1);
   const boxArea: number[] = [];
+  let gMinX = width;
+  let gMaxX = -1;
+  let gMinY = height;
+  let gMaxY = -1;
   for (let start = 0; start < total; start++) {
     if (labels[start] !== -1 || matchesBg(start)) continue;
     const id = boxArea.length;
@@ -230,6 +234,10 @@ function labelInkComponents(
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
+      if (x < gMinX) gMinX = x;
+      if (x > gMaxX) gMaxX = x;
+      if (y < gMinY) gMinY = y;
+      if (y > gMaxY) gMaxY = y;
       const neighbors: [number, number][] = [
         [x - 1, y],
         [x + 1, y],
@@ -247,8 +255,27 @@ function labelInkComponents(
     }
     boxArea.push((maxX - minX + 1) * (maxY - minY + 1));
   }
-  return { labels, boxArea };
+  const combinedBoxArea = gMaxX >= gMinX ? (gMaxX - gMinX + 1) * (gMaxY - gMinY + 1) : 0;
+  return { labels, boxArea, combinedBoxArea };
 }
+
+// A single letter's counter (e.g. the "o" in a wordmark) is, by itself,
+// topologically identical to a deliberate icon hole: scored against only
+// its own tiny bounding box, a round letter's interior opening is *also* a
+// big fraction of that box (that's just what an "o" or "D" looks like) —
+// "AHORA QUEDA PEOR... NO CALA LA O" after the per-component fix above
+// shipped: scoring each hole purely against the shape immediately
+// enclosing it now wrongly preserves individual letter counters too, since
+// a single glyph is a far smaller component than the icon. Flooring the
+// denominator at a fraction of the WHOLE artwork's combined bounding box
+// (every component together) fixes this: a lone letter is a small sliver
+// of the full lockup's footprint even though it isn't a small sliver of
+// itself, while the icon — normally a substantial fraction of the overall
+// lockup on its own — keeps using its own (bigger) box. Not a complete
+// fix either (an extreme enough wordmark could still push this too high),
+// but it covers realistic icon+wordmark proportions without reintroducing
+// the letter-counter regression.
+const ARTWORK_FLOOR_RATIO = 0.25;
 
 // The ink component bordering the most pixels of this hole's boundary is
 // treated as "the shape enclosing it" — for a genuinely enclosed hole
@@ -352,7 +379,8 @@ export function keyOutWhiteBackgroundSmart(
 
   const matchesBg = (px: number) => !isProtectedByMask(maskData, px * 4) && isCloseToColor(data, px * 4, bg, tolerance);
   const total = width * height;
-  const { labels, boxArea } = labelInkComponents(matchesBg, width, height);
+  const { labels, boxArea, combinedBoxArea } = labelInkComponents(matchesBg, width, height);
+  const artworkFloor = combinedBoxArea * ARTWORK_FLOOR_RATIO;
   const visited = new Uint8Array(total);
   let removed = 0;
 
@@ -389,7 +417,7 @@ export function keyOutWhiteBackgroundSmart(
     if (visited[i] || !matchesBg(i)) continue;
     visited[i] = 1;
     const island = floodFillIsland(matchesBg, visited, width, height, i);
-    const holeDenominator = enclosingInkArea(island, labels, boxArea, width, height);
+    const holeDenominator = Math.max(enclosingInkArea(island, labels, boxArea, width, height), artworkFloor);
     if (island.length / holeDenominator <= HOLE_AREA_RATIO) keyOutIsland(island);
   }
 

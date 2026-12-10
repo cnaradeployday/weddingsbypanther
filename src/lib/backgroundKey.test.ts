@@ -238,6 +238,41 @@ describe("keyOutWhiteBackgroundSmart (All background color, size-aware)", () => 
     expect(data[(1 * width + 10) * 4 + 3]).toBe(0);
     expect(data[(3 * width + 20) * 4 + 3]).toBe(255);
   });
+
+  // "AHORA QUEDA PEOR QUE ANTES PORQUE NO CALA LA O" — the per-component
+  // fix above (scoring a hole only against the ink shape enclosing it) cut
+  // the other way: a single letter's own counter is, on its own, a big
+  // fraction of that one letter's tiny bounding box (16/36=44% for the icon
+  // ring here, 4/16=25% for the small "o"-shaped ring below — both read as
+  // "big" in isolation), so letter counters started getting preserved
+  // instead of punched through. A lone letter is still a small sliver of
+  // the full icon+wordmark lockup even though it isn't small relative to
+  // itself — flooring the denominator at a fraction of the whole artwork's
+  // combined bounding box tells them apart.
+  const ICON_PLUS_LETTER_O_FIXTURE = [
+    "W".repeat(30),
+    `W${"K".repeat(6)}${"W".repeat(13)}${"K".repeat(4)}${"W".repeat(6)}`,
+    `WK${"W".repeat(4)}K${"W".repeat(13)}K${"W".repeat(2)}K${"W".repeat(6)}`,
+    `WK${"W".repeat(4)}K${"W".repeat(13)}K${"W".repeat(2)}K${"W".repeat(6)}`,
+    `WK${"W".repeat(4)}K${"W".repeat(13)}${"K".repeat(4)}${"W".repeat(6)}`,
+    `WK${"W".repeat(4)}K${"W".repeat(23)}`,
+    `W${"K".repeat(6)}${"W".repeat(23)}`,
+    "W".repeat(30),
+  ];
+
+  it("leaves the icon's own big hole intact next to a separate small letter", () => {
+    const { data, width, height } = buildImage(ICON_PLUS_LETTER_O_FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const holeAlpha = data[(3 * width + 3) * 4 + 3];
+    expect(holeAlpha).toBe(255);
+  });
+
+  it("still punches through a lone letter's own counter", () => {
+    const { data, width, height } = buildImage(ICON_PLUS_LETTER_O_FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const counterAlpha = data[(2 * width + 21) * 4 + 3];
+    expect(counterAlpha).toBe(0);
+  });
 });
 
 describe("paint mask protection (PDF/.ai uploads, pdfToImage.ts)", () => {
