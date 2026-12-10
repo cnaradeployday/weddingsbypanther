@@ -354,6 +354,76 @@ describe("keyOutWhiteBackgroundSmart (All background color, size-aware)", () => 
     keyOutWhiteBackgroundSmart(data, width, height);
     expect(data[(cy * width + cx) * 4 + 3]).toBe(0);
   });
+
+  // "esta bien que calo el interior de la O pero esta mal que tambien haya
+  // calado el interior de la flecha" — the Arrow icon's own white arrowhead
+  // sits inside its circle at a ratio comfortably under HOLE_AREA_RATIO,
+  // same as the icon-hole cases above, but it's an angular/pointed shape
+  // (a chevron), not a round letter counter. Confirmed directly against the
+  // real uploaded artwork: a diagonal-band-shaped hole, small relative to its
+  // own dominant enclosing icon, used to get punched through exactly like a
+  // letter counter would — this fixture reproduces that shape synthetically.
+  function buildIconWithAngularHoleFixture() {
+    const width = 20, height = 12;
+    const grid: string[][] = Array.from({ length: height }, () => Array(width).fill("W"));
+    for (let y = 1; y <= 10; y++) for (let x = 1; x <= 10; x++) grid[y][x] = "K";
+    // A 2-wide diagonal band sliding right one column per row (angular, like
+    // a chevron) — area 12 inside its own 6-tall x 7-wide bounding box
+    // (compactness 12/42 = 0.29, well under HOLE_COMPACTNESS_RATIO), and
+    // 12/100 = 0.12 of the icon's own box (well under HOLE_AREA_RATIO) — the
+    // same proportions as the real bug.
+    for (let r = 0; r < 6; r++) {
+      const row = 3 + r;
+      grid[row][2 + r] = "W";
+      grid[row][3 + r] = "W";
+    }
+    // A separate, smaller wordmark letter — half the icon's bounding box,
+    // so the icon is unambiguously the dominant shape next to it.
+    for (let y = 3; y <= 7; y++) for (let x = 14; x <= 18; x++) grid[y][x] = "K";
+    return buildImage(grid.map((row) => row.join("")));
+  }
+
+  it("preserves an icon's angular interior feature when the icon dominates a smaller wordmark letter", () => {
+    const { data, width, height } = buildIconWithAngularHoleFixture();
+    keyOutWhiteBackgroundSmart(data, width, height);
+    expect(data[(3 * width + 3) * 4 + 3]).toBe(255);
+  });
+
+  it("still keys out the gap and leaves both the icon ink and the wordmark letter untouched", () => {
+    const { data, width, height } = buildIconWithAngularHoleFixture();
+    keyOutWhiteBackgroundSmart(data, width, height);
+    expect(data[(1 * width + 12) * 4 + 3]).toBe(0); // gap between icon and letter
+    expect(data[(1 * width + 1) * 4 + 3]).toBe(255); // icon's solid ink
+    expect(data[(5 * width + 16) * 4 + 3]).toBe(255); // wordmark letter's ink
+  });
+
+  // "AHORA QUEDA PEOR... NO CALA LA O" risk, revisited: a dominant letter's
+  // own counter could, in principle, also be angular/low-compactness (e.g. a
+  // condensed triangular "A"). The dominance check above requires a SECOND
+  // component to compare against — a lone monogram has none, so the
+  // exception can never engage, and this must still be punched through
+  // exactly as before, whatever its compactness.
+  function buildLoneMonogramWithAngularCounter() {
+    const width = 16, height = 16;
+    const grid: string[][] = Array.from({ length: height }, () => Array(width).fill("W"));
+    for (let y = 1; y <= 14; y++) for (let x = 1; x <= 14; x++) grid[y][x] = "K";
+    // Same diagonal-band hole shape as the icon fixture above (compactness
+    // 0.29, well under HOLE_COMPACTNESS_RATIO) but scaled against a much
+    // bigger lone component (14x14=196), so 12/196 = 0.06 is still well
+    // under HOLE_AREA_RATIO on its own, with no second component at all.
+    for (let r = 0; r < 6; r++) {
+      const row = 3 + r;
+      grid[row][2 + r] = "W";
+      grid[row][3 + r] = "W";
+    }
+    return buildImage(grid.map((row) => row.join("")));
+  }
+
+  it("still punches through a lone dominant monogram's own angular counter (no second component to compare against)", () => {
+    const { data, width, height } = buildLoneMonogramWithAngularCounter();
+    keyOutWhiteBackgroundSmart(data, width, height);
+    expect(data[(3 * width + 3) * 4 + 3]).toBe(0);
+  });
 });
 
 describe("paint mask protection (PDF/.ai uploads, pdfToImage.ts)", () => {
