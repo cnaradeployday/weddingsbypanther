@@ -484,7 +484,15 @@ export function ProductConfigurator({
     // Reacting to the ResizeObserver-backed measurement becoming available,
     // not to React state — same shape as the other one-time "sync once
     // external measurement is ready" effects in this file.
-    setZoomPct(fitZoomPct());
+    //
+    // "ahora quedo demasiado grande el producto, achicalo 30%" — now that
+    // the canvas correctly fills its full available width/height (the
+    // blank-canvas fix), a fitZoomPct() of 100% means the product photo
+    // fills essentially the whole stage, reading as too large/zoomed in by
+    // default. Starting at 70% of that (not changing fitZoomPct itself,
+    // which "Fit" still uses to actually maximize on request) leaves room
+    // around the product by default while keeping it easy to zoom back in.
+    setZoomPct(Math.max(10, Math.round(fitZoomPct() * 0.7)));
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!zoomInitialized) setZoomInitialized(true);
   }, [zoomInitialized, canvasScrollSize.width, canvasScrollSize.height, fitZoomPct]);
