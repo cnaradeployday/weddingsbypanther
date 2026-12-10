@@ -61,7 +61,13 @@ export async function renderPdfFirstPageToDataUrl(file: File): Promise<RenderedP
   rawCanvas.height = height;
   const rawCtx = rawCanvas.getContext("2d");
   if (!rawCtx) throw new Error("Canvas not supported");
-  await page.render({ canvasContext: rawCtx, viewport }).promise;
+  // pdf.js's own default `background` is opaque white — it fills the
+  // ENTIRE canvas before drawing content, regardless of what the page
+  // itself paints, which silently defeated this whole raw-alpha capture
+  // (every pixel came out alpha=255, "painted", including empty margin).
+  // Transparent background here is what makes "untouched page" actually
+  // read back as alpha=0.
+  await page.render({ canvasContext: rawCtx, viewport, background: "rgba(0,0,0,0)" }).promise;
   const raw = rawCtx.getImageData(0, 0, width, height);
 
   // "el logo tiene un borde blanco, pero la plataforma le saca todo lo
