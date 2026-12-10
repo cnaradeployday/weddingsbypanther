@@ -550,10 +550,17 @@ export function ProductConfigurator({
     // the canvas correctly fills its full available width/height (the
     // blank-canvas fix), a fitZoomPct() of 100% means the product photo
     // fills essentially the whole stage, reading as too large/zoomed in by
-    // default. Starting at 70% of that (not changing fitZoomPct itself,
-    // which "Fit" still uses to actually maximize on request) leaves room
-    // around the product by default while keeping it easy to zoom back in.
-    setZoomPct(Math.max(10, Math.round(fitZoomPct() * 0.7)));
+    // default. Starting at a fraction of that (not changing fitZoomPct
+    // itself, which "Fit" still uses to actually maximize on request)
+    // leaves room around the product by default while keeping it easy to
+    // zoom back in.
+    //
+    // That fraction was 0.7 — "queda mucho espacio abajo del cuaderno...
+    // tiene que ser mas grande la ventana un 20%" swung back the other way
+    // once the product had a stable, correctly-sized stage to render
+    // against: 70% read as too much empty space below the product. Raised
+    // by the 20% asked for (0.7 * 1.2).
+    setZoomPct(Math.max(10, Math.round(fitZoomPct() * 0.84)));
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!zoomInitialized) setZoomInitialized(true);
   }, [zoomInitialized, canvasScrollSize.width, canvasScrollSize.height, fitZoomPct]);
