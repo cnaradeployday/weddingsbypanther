@@ -277,6 +277,74 @@ function labelInkComponents(
 // the letter-counter regression.
 const ARTWORK_FLOOR_RATIO = 0.25;
 
+// A soft highlight/shading effect inside a solid icon shape (a glossy
+// circle's bright spot, a drop shadow's lit edge) fades smoothly toward
+// white — its brightest pixels end up within `tolerance` of the detected
+// background color even though nothing was ever meant to be cut out there.
+// "sigue mal el logo" after the ratio-based fixes above shipped: the Arrow
+// icon's own glossy highlight has exactly this shape, so its peak got
+// treated as a tiny enclosed "hole" (small relative to the icon, same as a
+// letter's counter) and punched straight through to the product color,
+// biting a hole out of solid ink nowhere near any real edge.
+//
+// A genuine cutout — a letter's counter, a deliberately-drawn interior
+// shape — is bordered by fully-saturated ink within a pixel or two: the
+// designer filled it with the flat background color right up against a
+// flat ink color, and ordinary anti-aliasing only blurs that boundary
+// across a pixel or so. A gradient's hole fades back out just as slowly as
+// it faded in, so the near-background color keeps going for many more
+// pixels past the hole's own edge. Re-testing with a much looser tolerance
+// and seeing how far the "close enough to background" region grows tells
+// the two apart: a sharp edge barely grows (there's nothing gradual to
+// catch), while a gradient's halo balloons outward.
+const GRADIENT_PROBE_MULTIPLIER = 3;
+const GRADIENT_GROWTH_RATIO = 2.5;
+
+function isGradientHighlight(
+  island: number[],
+  data: Uint8ClampedArray | Uint8Array,
+  bg: { r: number; g: number; b: number },
+  tolerance: number,
+  width: number,
+  height: number
+): boolean {
+  const looseCutoff = tolerance * GRADIENT_PROBE_MULTIPLIER;
+  const matchesBgLoose = (px: number) => {
+    const i = px * 4;
+    return (
+      Math.abs(data[i] - bg.r) <= looseCutoff &&
+      Math.abs(data[i + 1] - bg.g) <= looseCutoff &&
+      Math.abs(data[i + 2] - bg.b) <= looseCutoff
+    );
+  };
+  const visited = new Uint8Array(width * height);
+  const queue: number[] = [...island];
+  for (const px of island) visited[px] = 1;
+  let head = 0;
+  let looseSize = 0;
+  while (head < queue.length) {
+    const px = queue[head++];
+    looseSize++;
+    const x = px % width;
+    const y = (px - x) / width;
+    const neighbors: [number, number][] = [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ];
+    for (const [nx, ny] of neighbors) {
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+      const npx = ny * width + nx;
+      if (!visited[npx] && matchesBgLoose(npx)) {
+        visited[npx] = 1;
+        queue.push(npx);
+      }
+    }
+  }
+  return looseSize / island.length >= GRADIENT_GROWTH_RATIO;
+}
+
 // The ink component bordering the most pixels of this hole's boundary is
 // treated as "the shape enclosing it" — for a genuinely enclosed hole
 // (never touching the image border) that's normally the only ink it
@@ -412,13 +480,16 @@ export function keyOutWhiteBackgroundSmart(
   }
 
   // Every remaining matching pixel belongs to some enclosed island — key
-  // it out only if that island is small enough to be a hole.
+  // it out only if that island is small enough to be a hole, and isn't
+  // actually just the bright tip of a smooth gradient/highlight.
   for (let i = 0; i < total; i++) {
     if (visited[i] || !matchesBg(i)) continue;
     visited[i] = 1;
     const island = floodFillIsland(matchesBg, visited, width, height, i);
     const holeDenominator = Math.max(enclosingInkArea(island, labels, boxArea, width, height), artworkFloor);
-    if (island.length / holeDenominator <= HOLE_AREA_RATIO) keyOutIsland(island);
+    if (island.length / holeDenominator > HOLE_AREA_RATIO) continue;
+    if (isGradientHighlight(island, data, bg, tolerance, width, height)) continue;
+    keyOutIsland(island);
   }
 
   return removed > 0;
