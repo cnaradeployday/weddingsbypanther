@@ -58,7 +58,7 @@ export default async function StorefrontLayout({
           logoUrl={planner.logo_url}
           showProposalBuilder={planner.business_type !== "merchandise"}
         />
-        <main className="flex-1">{children}</main>
+        <main className="flex-1 flex flex-col">{children}</main>
         <StoreFooter
           businessName={planner.business_name}
           contactEmail={planner.contact_email}
