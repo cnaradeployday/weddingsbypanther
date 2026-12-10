@@ -157,6 +157,52 @@ describe("keyOutWhiteBackgroundSmart (All background color, size-aware)", () => 
     const changed = keyOutWhiteBackgroundSmart(data, width, height);
     expect(changed).toBe(false);
   });
+
+  // "el logo tiene un blanco adentro... una parte blanca que cuando quita
+  // el logo se la come" — a real-world lockup: an icon (with a big
+  // deliberate hole, same shape as FIXTURE above) sitting next to a
+  // separate block of ink standing in for a wordmark, with a background
+  // gap between them. The hole is still 16/36 = 44% of the icon alone,
+  // but only 16/200 = 8% of the FULL canvas — under the old
+  // total-canvas-area denominator this read as a small, removable hole
+  // purely because the wordmark (which has nothing to do with the icon)
+  // padded out the canvas, exactly the bug reported. Measuring against
+  // the artwork's own tight bounding box (icon + wordmark, not the empty
+  // margin around them) instead of the full canvas is what keeps this
+  // readable as "big" without needing to know anything about the wordmark.
+  const LOCKUP_FIXTURE = [
+    "WWWWWWWWWWWWWWWWWWWW",
+    "WKKKKKKWWWWWKKWWWWWW",
+    "WKWWWWKWWWWWKKWWWWWW",
+    "WKWWWWKWWWWWKKWWWWWW",
+    "WKWWWWKWWWWWKKWWWWWW",
+    "WKWWWWKWWWWWKKWWWWWW",
+    "WKKKKKKWWWWWKKWWWWWW",
+    "WWWWWWWWWWWWWWWWWWWW",
+    "WWWWWWWWWWWWWWWWWWWW",
+    "WWWWWWWWWWWWWWWWWWWW",
+  ];
+
+  it("leaves an icon's big interior hole intact even when a separate wordmark pads out the canvas", () => {
+    const { data, width, height } = buildImage(LOCKUP_FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const holeAlpha = data[(3 * width + 3) * 4 + 3];
+    expect(holeAlpha).toBe(255);
+  });
+
+  it("still keys out the background gap between the icon and the wordmark", () => {
+    const { data, width, height } = buildImage(LOCKUP_FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const gapAlpha = data[(1 * width + 8) * 4 + 3];
+    expect(gapAlpha).toBe(0);
+  });
+
+  it("does not touch the wordmark's own ink", () => {
+    const { data, width, height } = buildImage(LOCKUP_FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const wordmarkAlpha = data[(1 * width + 12) * 4 + 3];
+    expect(wordmarkAlpha).toBe(255);
+  });
 });
 
 describe("paint mask protection (PDF/.ai uploads, pdfToImage.ts)", () => {

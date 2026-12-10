@@ -180,8 +180,44 @@ export function keyOutWhiteBackgroundConnectedToEdge(
 }
 
 // Bigger enclosed islands of the background color are left solid instead
-// of keyed out — see keyOutWhiteBackgroundSmart below for why.
-const HOLE_AREA_RATIO = 0.12;
+// of keyed out — see keyOutWhiteBackgroundSmart below for why. Raised from
+// the original 0.12 — "el logo tiene un blanco adentro... una parte
+// blanca que cuando quita el logo se la come" was a lockup (icon + a
+// separate, much wider wordmark below it), where a deliberately-drawn
+// interior shape inside the icon was a healthy chunk of the ICON but a
+// small sliver of the icon+wordmark TOGETHER, so the ratio below (still
+// measured against the artwork's tight bounding box, not the icon alone —
+// see artworkBoundingBoxArea) read it as a removable "hole" anyway. There
+// is no ratio that cleanly separates that from an ordinary round letter's
+// counter (a plain "O" or "D" has a comparably large hole-to-ink ratio on
+// its own), so this is still just a tuned threshold, not a fix for that
+// in general — biased higher because a false "keep" (a rare interior
+// background-colored shape staying solid) is a minor cosmetic miss, while
+// a false "remove" visibly punches a hole through real artwork.
+const HOLE_AREA_RATIO = 0.18;
+
+// The denominator for HOLE_AREA_RATIO above: the tight bounding box of all
+// non-background-colored pixels, not the full canvas. A logo is rarely
+// uploaded cropped exactly to its own edges — there's almost always some
+// flat background margin around it — and that margin was diluting every
+// interior hole's ratio against space the artwork doesn't even occupy.
+function artworkBoundingBoxArea(matchesBg: (px: number) => boolean, width: number, height: number): number {
+  let minX = width;
+  let maxX = -1;
+  let minY = height;
+  let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (matchesBg(y * width + x)) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < minX || maxY < minY) return width * height;
+  return (maxX - minX + 1) * (maxY - minY + 1);
+}
 
 function floodFillIsland(
   matchesBg: (px: number) => boolean,
@@ -224,12 +260,12 @@ function floodFillIsland(
 // transparent. Telling "this enclosed region is a letter's hole" apart
 // from "this enclosed region IS the artwork" can't be done with certainty
 // without real image understanding, but size is a simple, effective
-// proxy: a letter's counter is always a small sliver of the whole image,
+// proxy: a letter's counter is always a small sliver of the artwork,
 // while an interior shape big enough to deliberately draw takes up a much
 // larger share of it. Keys out the border-connected background exactly
 // like keyOutWhiteBackgroundConnectedToEdge, then also keys out any
-// enclosed island smaller than HOLE_AREA_RATIO of the total image area
-// (small holes), while leaving bigger enclosed islands solid.
+// enclosed island smaller than HOLE_AREA_RATIO of the artwork's own
+// bounding box (small holes), while leaving bigger enclosed islands solid.
 export function keyOutWhiteBackgroundSmart(
   data: Uint8ClampedArray | Uint8Array,
   width: number,
@@ -245,6 +281,7 @@ export function keyOutWhiteBackgroundSmart(
 
   const matchesBg = (px: number) => !isProtectedByMask(maskData, px * 4) && isCloseToColor(data, px * 4, bg, tolerance);
   const total = width * height;
+  const holeDenominator = artworkBoundingBoxArea(matchesBg, width, height);
   const visited = new Uint8Array(total);
   let removed = 0;
 
@@ -281,7 +318,7 @@ export function keyOutWhiteBackgroundSmart(
     if (visited[i] || !matchesBg(i)) continue;
     visited[i] = 1;
     const island = floodFillIsland(matchesBg, visited, width, height, i);
-    if (island.length / total <= HOLE_AREA_RATIO) keyOutIsland(island);
+    if (island.length / holeDenominator <= HOLE_AREA_RATIO) keyOutIsland(island);
   }
 
   return removed > 0;
