@@ -3022,7 +3022,7 @@ export function ProductConfigurator({
   );
 
   return (
-    <div className="mx-auto max-w-[1600px] px-3 md:px-6 py-4 md:py-6">
+    <div className="mx-auto max-w-[1600px] px-3 md:px-6 py-4 md:py-6 flex-1 flex flex-col min-h-0">
       {showCropModal && cropSourcePreview && (
         <LogoCropModal
           preview={cropSourcePreview}
@@ -3188,7 +3188,7 @@ export function ProductConfigurator({
 
       {product.personalizable ? (
         <div
-          className="flex flex-col overflow-hidden"
+          className="flex flex-col overflow-hidden flex-1 min-h-0"
           style={{ background: "var(--pc-ink-50)", borderRadius: 20, border: `1px solid var(--pc-border-subtle)`, boxShadow: "var(--pc-shadow-sm)" }}
         >
           {/* "NECESITO QUE EL NOMBRE DEL ARTICULO BAJE, QUE LAS
@@ -3223,7 +3223,7 @@ export function ProductConfigurator({
                   live in a right-hand "Views" aside now sit in a row
                   under the stage, with the Next button moved out of the
                   page footer to sit there too. */}
-              <div className="hidden md:grid grid-cols-[380px_1fr_200px] gap-3 p-3 h-[70vh] min-h-[560px]">
+              <div className="hidden md:grid grid-cols-[380px_1fr_200px] gap-3 p-3 flex-1 min-h-[560px]">
                 <div className="flex flex-col gap-2 min-h-0">
                   <div className="px-1 shrink-0">{nameBlock}</div>
                   <div className="flex gap-3 min-h-0 flex-1">
