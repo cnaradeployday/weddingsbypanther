@@ -273,6 +273,87 @@ describe("keyOutWhiteBackgroundSmart (All background color, size-aware)", () => 
     const counterAlpha = data[(2 * width + 21) * 4 + 3];
     expect(counterAlpha).toBe(0);
   });
+
+  // "1) arrow se sigue viendo mal" — a glossy highlight inside a solid icon
+  // (a circle's bright spot fading smoothly toward white) has its brightest
+  // pixels land within tolerance of the detected white background, even
+  // though nothing there was ever meant to be cut out. Scored purely by
+  // size, that bright core reads exactly like a tiny enclosed hole and gets
+  // punched straight through to the product color, biting a hole out of
+  // solid ink nowhere near any real edge of the icon.
+  function buildGradientHighlightIcon(): { data: Uint8ClampedArray; width: number; height: number } {
+    const width = 100, height = 100;
+    const data = new Uint8ClampedArray(width * height * 4);
+    const cx = 50, cy = 50, r = 40;
+    const hx = 65, hy = 35, hr = 18; // soft highlight center/radius
+    const red = { r: 220, g: 20, b: 30 };
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (Math.hypot(x - cx, y - cy) > r) {
+          data[i] = 255; data[i + 1] = 255; data[i + 2] = 255; data[i + 3] = 255;
+          continue;
+        }
+        const t = Math.max(0, Math.min(1, 1 - Math.hypot(x - hx, y - hy) / hr));
+        data[i] = Math.round(red.r + (255 - red.r) * t);
+        data[i + 1] = Math.round(red.g + (255 - red.g) * t);
+        data[i + 2] = Math.round(red.b + (255 - red.b) * t);
+        data[i + 3] = 255;
+      }
+    }
+    return { data, width, height };
+  }
+
+  it("leaves a gradient highlight's bright core intact instead of punching a hole", () => {
+    const { data, width, height } = buildGradientHighlightIcon();
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const cx = 50, cy = 50;
+    let interiorHoles = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (Math.hypot(x - cx, y - cy) < 38 && data[(y * width + x) * 4 + 3] === 0) interiorHoles++;
+      }
+    }
+    expect(interiorHoles).toBe(0);
+  });
+
+  // Same shape, but with a real anti-aliased letter counter (not a
+  // synthetic hard pixel grid) standing in for a realistic font edge, next
+  // to the gradient-highlight icon above — the gradient fix must not make
+  // ordinary soft-edged letters stop punching through.
+  function buildIconPlusAntiAliasedLetterO() {
+    const width = 140, height = 40;
+    const data = new Uint8ClampedArray(width * height * 4);
+    const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+    const setPx = (x: number, y: number, r: number, g: number, b: number) => {
+      const i = (y * width + x) * 4;
+      data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+    };
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) setPx(x, y, 255, 255, 255);
+    for (let y = 5; y < 35; y++) for (let x = 5; x < 35; x++) setPx(x, y, 0, 0, 0);
+    const cx = 100, cy = 20, outerR = 9, innerR = 5;
+    const ink = { r: 20, g: 90, b: 110 };
+    for (let y = cy - outerR - 2; y <= cy + outerR + 2; y++) {
+      for (let x = cx - outerR - 2; x <= cx + outerR + 2; x++) {
+        const d = Math.hypot(x - cx, y - cy);
+        const t = Math.max(clamp01(innerR + 0.5 - d), clamp01(d - (outerR - 0.5)));
+        setPx(
+          x,
+          y,
+          Math.round(ink.r + (255 - ink.r) * t),
+          Math.round(ink.g + (255 - ink.g) * t),
+          Math.round(ink.b + (255 - ink.b) * t)
+        );
+      }
+    }
+    return { data, width, height, cx, cy };
+  }
+
+  it("still punches through an anti-aliased letter counter next to a gradient-free icon", () => {
+    const { data, width, height, cx, cy } = buildIconPlusAntiAliasedLetterO();
+    keyOutWhiteBackgroundSmart(data, width, height);
+    expect(data[(cy * width + cx) * 4 + 3]).toBe(0);
+  });
 });
 
 describe("paint mask protection (PDF/.ai uploads, pdfToImage.ts)", () => {
