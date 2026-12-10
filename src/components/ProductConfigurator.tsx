@@ -3022,7 +3022,7 @@ export function ProductConfigurator({
   );
 
   return (
-    <div className="mx-auto max-w-[1600px] px-3 md:px-6 py-4 md:py-6 flex-1 flex flex-col min-h-0">
+    <div className="mx-auto w-full max-w-[1600px] px-3 md:px-6 py-4 md:py-6 flex-1 flex flex-col min-h-0">
       {showCropModal && cropSourcePreview && (
         <LogoCropModal
           preview={cropSourcePreview}
