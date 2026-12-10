@@ -63,6 +63,20 @@ function isCloseToColor(data: Uint8ClampedArray | Uint8Array, i: number, color: 
   );
 }
 
+// A PDF/.ai upload's paint mask (see pdfToImage.ts) records, per pixel, how
+// much real ink the source file painted there — anything above this is
+// treated as deliberate artwork (even a drawn-white shape, pixel-identical
+// to whatever the page's own unpainted background resolves to) and must
+// never be keyed out as "background," whatever color it happens to be.
+// Low rather than a stricter mid-point: a faint antialiased vector edge
+// still means the file's artwork reaches here, and under-protecting it
+// would fray that edge exactly where crispness matters most.
+const PAINT_MASK_THRESHOLD = 8;
+
+export function isProtectedByMask(maskData: Uint8ClampedArray | Uint8Array | null, i: number): boolean {
+  return maskData != null && maskData[i] > PAINT_MASK_THRESHOLD;
+}
+
 // Keys every pixel close to the detected background color to transparent,
 // wherever it sits — including the counter of a letter like "A" or "R",
 // which almost never touches the image's outer edge. An earlier version
@@ -110,7 +124,8 @@ export function keyOutWhiteBackgroundConnectedToEdge(
   data: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
-  tolerance = 32
+  tolerance = 32,
+  maskData: Uint8ClampedArray | Uint8Array | null = null
 ): boolean {
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] < 250) return false;
@@ -118,7 +133,7 @@ export function keyOutWhiteBackgroundConnectedToEdge(
   const bg = detectBackgroundColor(data, width, height);
   if (!bg) return false;
 
-  const matchesBg = (px: number) => isCloseToColor(data, px * 4, bg, tolerance);
+  const matchesBg = (px: number) => !isProtectedByMask(maskData, px * 4) && isCloseToColor(data, px * 4, bg, tolerance);
 
   const visited = new Uint8Array(width * height);
   const queue: number[] = [];
@@ -219,7 +234,8 @@ export function keyOutWhiteBackgroundSmart(
   data: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
-  tolerance = 32
+  tolerance = 32,
+  maskData: Uint8ClampedArray | Uint8Array | null = null
 ): boolean {
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] < 250) return false;
@@ -227,7 +243,7 @@ export function keyOutWhiteBackgroundSmart(
   const bg = detectBackgroundColor(data, width, height);
   if (!bg) return false;
 
-  const matchesBg = (px: number) => isCloseToColor(data, px * 4, bg, tolerance);
+  const matchesBg = (px: number) => !isProtectedByMask(maskData, px * 4) && isCloseToColor(data, px * 4, bg, tolerance);
   const total = width * height;
   const visited = new Uint8Array(total);
   let removed = 0;

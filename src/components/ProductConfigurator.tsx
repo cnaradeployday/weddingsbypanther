@@ -226,6 +226,7 @@ function makeDefaultDesign(isMerchandise: boolean, zoneForDefaults?: Zone): Desi
     logoFile: null,
     logoPreview: null,
     logoOriginalPreview: null,
+    logoPaintMask: null,
     logoRemoveWhiteMode: "all",
     inkColor: "#1a1a1a",
     colorTextInput: "",
@@ -463,16 +464,39 @@ export function ProductConfigurator({
   // Also used as the *default* zoom on load (not just the "Fit" button),
   // per BUG report: the whole product photo should be visible from the
   // start, not only after the customer discovers and clicks Fit.
+  //
+  // "hay un espacio en blanco debajo del producto... te hace scrolear" — this
+  // used to latch after the FIRST ResizeObserver tick that reported any
+  // non-zero size, treating that single measurement as final. But the
+  // container can report a too-small size on an early tick (layout still
+  // settling — fonts/images loading, the grid row not yet at its full
+  // height) and ResizeObserver fires again once it does settle; latching
+  // immediately threw away that correction, freezing zoom at whatever small
+  // "fit" the bad early size implied (down to the 10% floor below) even
+  // once the container measured correctly a moment later. Now it keeps
+  // re-deriving zoom from whatever size comes in until the shopper actually
+  // touches zoom themselves (userZoomedRef, set from the controls below) —
+  // self-correcting instead of trusting only the first tick.
   const [zoomInitialized, setZoomInitialized] = useState(false);
+  const userZoomedRef = useRef(false);
   useEffect(() => {
-    if (zoomInitialized || !canvasScrollSize.width || !canvasScrollSize.height) return;
+    if (userZoomedRef.current || !canvasScrollSize.width || !canvasScrollSize.height) return;
     // Reacting to the ResizeObserver-backed measurement becoming available,
     // not to React state — same shape as the other one-time "sync once
     // external measurement is ready" effects in this file.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setZoomPct(fitZoomPct());
-    setZoomInitialized(true);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!zoomInitialized) setZoomInitialized(true);
   }, [zoomInitialized, canvasScrollSize.width, canvasScrollSize.height, fitZoomPct]);
+  // Any explicit zoom interaction (the slider/+/- controls, or an explicit
+  // "Fit" click) opts this design session out of the auto-fit-on-resize
+  // effect above for good — otherwise a later container resize (e.g. the
+  // window itself resizing) would silently override a zoom level the
+  // shopper picked on purpose.
+  const setZoomManual = useCallback((pct: number) => {
+    userZoomedRef.current = true;
+    setZoomPct(pct);
+  }, []);
   const [guidesOn, setGuidesOn] = useState(true);
   const [gridOn, setGridOn] = useState(false);
   const [snapLines, setSnapLines] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
@@ -1610,9 +1634,13 @@ export function ProductConfigurator({
       setRemoveWhiteModePreviews({});
       return;
     }
+    const paintMask = design.logoPaintMask;
     let cancelled = false;
     setRemoveWhiteModePreviews({ never: source });
-    Promise.all([removeLogoBackgroundByMode(source, "background"), removeLogoBackgroundByMode(source, "all")])
+    Promise.all([
+      removeLogoBackgroundByMode(source, "background", paintMask),
+      removeLogoBackgroundByMode(source, "all", paintMask),
+    ])
       .then(([background, all]) => {
         if (!cancelled) setRemoveWhiteModePreviews({ never: source, background, all });
       })
@@ -1623,14 +1651,14 @@ export function ProductConfigurator({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [design.logoOriginalPreview]);
+  }, [design.logoOriginalPreview, design.logoPaintMask]);
 
   const handleRemoveWhiteModeChange = async (mode: Design["logoRemoveWhiteMode"]) => {
     const source = design.logoOriginalPreview ?? design.logoPreview;
     if (!source) return;
     setRemovingBackground(true);
     try {
-      const result = await removeLogoBackgroundByMode(source, mode);
+      const result = await removeLogoBackgroundByMode(source, mode, design.logoPaintMask);
       const blob = await dataUrlToBlob(result);
       setDesign((prev) => ({
         ...prev,
@@ -1675,12 +1703,18 @@ export function ProductConfigurator({
   // ("te obliga a primero tocar... y despues sacar el blanco interno").
   // Running the current mode immediately on upload makes what the picker
   // already shows match what's actually been applied.
-  const applyUploadedLogo = async (file: File, dataUrl: string) => {
-    setDesign((prev) => ({ ...prev, logoFile: file, logoPreview: dataUrl, logoOriginalPreview: dataUrl }));
+  const applyUploadedLogo = async (file: File, dataUrl: string, paintMaskDataUrl?: string | null) => {
+    setDesign((prev) => ({
+      ...prev,
+      logoFile: file,
+      logoPreview: dataUrl,
+      logoOriginalPreview: dataUrl,
+      logoPaintMask: paintMaskDataUrl ?? null,
+    }));
     if (design.logoRemoveWhiteMode === "never") return;
     setRemovingBackground(true);
     try {
-      const processed = await removeLogoBackgroundByMode(dataUrl, design.logoRemoveWhiteMode);
+      const processed = await removeLogoBackgroundByMode(dataUrl, design.logoRemoveWhiteMode, paintMaskDataUrl);
       const blob = await dataUrlToBlob(processed);
       setDesign((prev) =>
         prev.logoOriginalPreview === dataUrl
@@ -1697,7 +1731,7 @@ export function ProductConfigurator({
   const handleLogoUpload = applyUploadedLogo;
   const handleLogoReplace = applyUploadedLogo;
   const clearLogo = () => {
-    setDesign((prev) => ({ ...prev, logoFile: null, logoPreview: null, logoOriginalPreview: null }));
+    setDesign((prev) => ({ ...prev, logoFile: null, logoPreview: null, logoOriginalPreview: null, logoPaintMask: null }));
   };
 
   const quantityErrorId = "quantity-minimum-error";
@@ -1999,7 +2033,7 @@ export function ProductConfigurator({
     setDesign((prev) => {
       switch (key) {
         case "logo":
-          return { ...prev, logoFile: null, logoPreview: null, logoOriginalPreview: null };
+          return { ...prev, logoFile: null, logoPreview: null, logoOriginalPreview: null, logoPaintMask: null };
         case "monogram":
           return { ...prev, monogram: "" };
         case "frame":
@@ -2732,8 +2766,8 @@ export function ProductConfigurator({
         <div className="absolute left-1/2 bottom-4 -translate-x-1/2 z-30">
           <CanvasControls
             zoomPct={zoomPct}
-            onZoomChange={setZoomPct}
-            onFit={() => setZoomPct(fitZoomPct())}
+            onZoomChange={setZoomManual}
+            onFit={() => setZoomManual(fitZoomPct())}
             guidesOn={guidesOn}
             onToggleGuides={() => setGuidesOn((g) => !g)}
             gridOn={gridOn}
@@ -3002,6 +3036,14 @@ export function ProductConfigurator({
               // reprocessing from this crop going forward instead of silently
               // reverting to the pre-crop original the next time the mode changes.
               logoOriginalPreview: cropped,
+              // A PDF/.ai upload's paint mask is pixel-aligned to the
+              // UNCROPPED render — cropping shifts/resizes everything it
+              // described, so it no longer lines up with anything. Dropping
+              // it here just falls back to plain color comparison for this
+              // logo going forward (removeLogoBackgroundByMode already
+              // guards on a size mismatch too, but the crop can land on a
+              // size that still happens to match by coincidence).
+              logoPaintMask: null,
               logoFile: new File([blob], prev.logoFile?.name ?? "logo.png", { type: blob.type || "image/png" }),
               elemRotationOffset: cropBakedRotation
                 ? { ...prev.elemRotationOffset, logo: 0 }
@@ -3290,8 +3332,8 @@ export function ProductConfigurator({
                   <CanvasControls
                     orientation="vertical"
                     zoomPct={zoomPct}
-                    onZoomChange={setZoomPct}
-                    onFit={() => setZoomPct(fitZoomPct())}
+                    onZoomChange={setZoomManual}
+                    onFit={() => setZoomManual(fitZoomPct())}
                     guidesOn={guidesOn}
                     onToggleGuides={() => setGuidesOn((g) => !g)}
                     gridOn={gridOn}
