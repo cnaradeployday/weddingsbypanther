@@ -463,16 +463,39 @@ export function ProductConfigurator({
   // Also used as the *default* zoom on load (not just the "Fit" button),
   // per BUG report: the whole product photo should be visible from the
   // start, not only after the customer discovers and clicks Fit.
+  //
+  // "hay un espacio en blanco debajo del producto... te hace scrolear" — this
+  // used to latch after the FIRST ResizeObserver tick that reported any
+  // non-zero size, treating that single measurement as final. But the
+  // container can report a too-small size on an early tick (layout still
+  // settling — fonts/images loading, the grid row not yet at its full
+  // height) and ResizeObserver fires again once it does settle; latching
+  // immediately threw away that correction, freezing zoom at whatever small
+  // "fit" the bad early size implied (down to the 10% floor below) even
+  // once the container measured correctly a moment later. Now it keeps
+  // re-deriving zoom from whatever size comes in until the shopper actually
+  // touches zoom themselves (userZoomedRef, set from the controls below) —
+  // self-correcting instead of trusting only the first tick.
   const [zoomInitialized, setZoomInitialized] = useState(false);
+  const userZoomedRef = useRef(false);
   useEffect(() => {
-    if (zoomInitialized || !canvasScrollSize.width || !canvasScrollSize.height) return;
+    if (userZoomedRef.current || !canvasScrollSize.width || !canvasScrollSize.height) return;
     // Reacting to the ResizeObserver-backed measurement becoming available,
     // not to React state — same shape as the other one-time "sync once
     // external measurement is ready" effects in this file.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setZoomPct(fitZoomPct());
-    setZoomInitialized(true);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!zoomInitialized) setZoomInitialized(true);
   }, [zoomInitialized, canvasScrollSize.width, canvasScrollSize.height, fitZoomPct]);
+  // Any explicit zoom interaction (the slider/+/- controls, or an explicit
+  // "Fit" click) opts this design session out of the auto-fit-on-resize
+  // effect above for good — otherwise a later container resize (e.g. the
+  // window itself resizing) would silently override a zoom level the
+  // shopper picked on purpose.
+  const setZoomManual = useCallback((pct: number) => {
+    userZoomedRef.current = true;
+    setZoomPct(pct);
+  }, []);
   const [guidesOn, setGuidesOn] = useState(true);
   const [gridOn, setGridOn] = useState(false);
   const [snapLines, setSnapLines] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
@@ -2732,8 +2755,8 @@ export function ProductConfigurator({
         <div className="absolute left-1/2 bottom-4 -translate-x-1/2 z-30">
           <CanvasControls
             zoomPct={zoomPct}
-            onZoomChange={setZoomPct}
-            onFit={() => setZoomPct(fitZoomPct())}
+            onZoomChange={setZoomManual}
+            onFit={() => setZoomManual(fitZoomPct())}
             guidesOn={guidesOn}
             onToggleGuides={() => setGuidesOn((g) => !g)}
             gridOn={gridOn}
@@ -3290,8 +3313,8 @@ export function ProductConfigurator({
                   <CanvasControls
                     orientation="vertical"
                     zoomPct={zoomPct}
-                    onZoomChange={setZoomPct}
-                    onFit={() => setZoomPct(fitZoomPct())}
+                    onZoomChange={setZoomManual}
+                    onFit={() => setZoomManual(fitZoomPct())}
                     guidesOn={guidesOn}
                     onToggleGuides={() => setGuidesOn((g) => !g)}
                     gridOn={gridOn}
