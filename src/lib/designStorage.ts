@@ -46,6 +46,10 @@ export type SavedZoneDesign = {
   // text) without loading every version's full-resolution upload just to
   // list them (see SavedDesignSummary below).
   logoThumbnail?: string | null;
+  // See Design["logoPaintMask"] in customizer/types.ts — optional, so a
+  // draft saved before this field existed loads with it simply absent
+  // rather than needing a migration/fallback like logoRemoveWhiteMode did.
+  logoPaintMask?: string | null;
   logoRemoveWhiteMode: "never" | "background" | "all";
   inkColor: string;
   colorTextInput: string;

@@ -42,8 +42,10 @@ export function LogoToolPanel({
   onTogglePantone,
 }: {
   preview: string | null;
-  onUpload: (file: File, dataUrl: string) => void;
-  onReplace: (file: File, dataUrl: string) => void;
+  // `paintMaskDataUrl` is set only for a PDF/.ai upload (pdfToImage.ts) —
+  // null for a plain image, which has no such distinction to capture.
+  onUpload: (file: File, dataUrl: string, paintMaskDataUrl?: string | null) => void;
+  onReplace: (file: File, dataUrl: string, paintMaskDataUrl?: string | null) => void;
   onRemove: () => void;
   onCrop: () => void;
   // True while the current on-canvas rotation is being baked into the
@@ -134,9 +136,15 @@ export function LogoToolPanel({
     }
     setUploading(true);
     try {
-      const dataUrl = isPdfLike ? await renderPdfFirstPageToDataUrl(file) : await fileToDataUrl(file);
-      if (mode === "upload") onUpload(file, dataUrl);
-      else onReplace(file, dataUrl);
+      if (isPdfLike) {
+        const { dataUrl, paintMaskDataUrl } = await renderPdfFirstPageToDataUrl(file);
+        if (mode === "upload") onUpload(file, dataUrl, paintMaskDataUrl);
+        else onReplace(file, dataUrl, paintMaskDataUrl);
+      } else {
+        const dataUrl = await fileToDataUrl(file);
+        if (mode === "upload") onUpload(file, dataUrl, null);
+        else onReplace(file, dataUrl, null);
+      }
     } catch {
       setError(
         isPdfLike

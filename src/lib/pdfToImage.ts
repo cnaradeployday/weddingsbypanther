@@ -13,7 +13,20 @@ export function isPdfLikeFile(file: File): boolean {
   return name.endsWith(".pdf") || name.endsWith(".ai");
 }
 
-export async function renderPdfFirstPageToDataUrl(file: File): Promise<string> {
+export type RenderedPdfLogo = {
+  dataUrl: string;
+  // "el logo tiene un borde blanco... podes detectarlo [sin] nada forzado"
+  // — a same-size grayscale PNG recording, per pixel, how much real ink
+  // pdf.js actually painted there (0 = untouched page, 255 = fully painted,
+  // including a deliberately-drawn white shape) — see the render function
+  // below for why this is the only point this distinction can be captured
+  // at all. Downstream background removal (logoRecolor.ts) treats anything
+  // this marks as "painted" as off-limits, whatever color it resolved to,
+  // instead of only ever comparing colors.
+  paintMaskDataUrl: string;
+};
+
+export async function renderPdfFirstPageToDataUrl(file: File): Promise<RenderedPdfLogo> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -32,25 +45,60 @@ export async function renderPdfFirstPageToDataUrl(file: File): Promise<string> {
   const scale = Math.min(6, Math.max(1, maxDim / Math.max(baseViewport.width, baseViewport.height)));
   const viewport = page.getViewport({ scale });
 
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(viewport.width);
-  canvas.height = Math.ceil(viewport.height);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas not supported");
+  const width = Math.ceil(viewport.width);
+  const height = Math.ceil(viewport.height);
+
+  // Render onto a TRANSPARENT canvas first, not a white-filled one — a
+  // <canvas> starts fully transparent, and pdf.js only paints pixels the
+  // PDF itself actually draws, so whatever alpha comes out of THIS render
+  // is the one place we can tell "the file really painted this pixel"
+  // (alpha > 0 — including a deliberately-drawn white shape) apart from
+  // "this is just unpainted page" (alpha = 0). Once composited onto white
+  // below, both look pixel-identical forever after — capture the
+  // distinction now, into the mask, before that happens.
+  const rawCanvas = document.createElement("canvas");
+  rawCanvas.width = width;
+  rawCanvas.height = height;
+  const rawCtx = rawCanvas.getContext("2d");
+  if (!rawCtx) throw new Error("Canvas not supported");
+  await page.render({ canvasContext: rawCtx, viewport }).promise;
+  const raw = rawCtx.getImageData(0, 0, width, height);
 
   // "el logo tiene un borde blanco, pero la plataforma le saca todo lo
-  // blanco" — a <canvas> starts fully transparent, and pdf.js only paints
-  // pixels the PDF itself actually draws. A PDF page's "white" is usually
-  // just unpainted canvas (the implicit white of the page), not an actual
-  // white-filled rectangle, so that area was rendering as transparent —
-  // the white layer never existed in the rasterized logo at all, before
-  // the Remove background picker (even "Never") ever got a pixel to show.
-  // Every PDF viewer and Illustrator itself always show a page against
-  // white, so filling the canvas white first (then drawing the PDF on
-  // top) matches that same assumption instead of silently dropping it.
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // blanco" — a PDF page's "white" is usually just unpainted canvas (the
+  // implicit white of the page), not an actual white-filled rectangle, so
+  // that area rendered as transparent above — the white layer never
+  // existed in the rasterized logo at all, before the Remove background
+  // picker (even "Never") ever got a pixel to show. Every PDF viewer and
+  // Illustrator itself always show a page against white, so compositing
+  // the raw render onto a white background now matches that same
+  // assumption instead of silently dropping it.
+  const visualCanvas = document.createElement("canvas");
+  visualCanvas.width = width;
+  visualCanvas.height = height;
+  const visualCtx = visualCanvas.getContext("2d");
+  if (!visualCtx) throw new Error("Canvas not supported");
+  visualCtx.fillStyle = "#ffffff";
+  visualCtx.fillRect(0, 0, width, height);
+  visualCtx.drawImage(rawCanvas, 0, 0);
 
-  await page.render({ canvasContext: ctx, viewport }).promise;
-  return canvas.toDataURL("image/png");
+  // The mask: each pixel's own alpha from the raw (pre-white-fill) render,
+  // re-expressed as opaque grayscale (so it survives a plain PNG round
+  // trip) — 0 (black) = untouched page, 255 (white) = fully painted ink.
+  const maskCanvas = document.createElement("canvas");
+  maskCanvas.width = width;
+  maskCanvas.height = height;
+  const maskCtx = maskCanvas.getContext("2d");
+  if (!maskCtx) throw new Error("Canvas not supported");
+  const maskImageData = maskCtx.createImageData(width, height);
+  for (let i = 0; i < raw.data.length; i += 4) {
+    const alpha = raw.data[i + 3];
+    maskImageData.data[i] = alpha;
+    maskImageData.data[i + 1] = alpha;
+    maskImageData.data[i + 2] = alpha;
+    maskImageData.data[i + 3] = 255;
+  }
+  maskCtx.putImageData(maskImageData, 0, 0);
+
+  return { dataUrl: visualCanvas.toDataURL("image/png"), paintMaskDataUrl: maskCanvas.toDataURL("image/png") };
 }

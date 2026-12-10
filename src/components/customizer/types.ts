@@ -56,6 +56,16 @@ export type Design = {
   logoFile: File | null;
   logoPreview: string | null;
   logoOriginalPreview: string | null; // pre-"remove background" copy, for Restore original
+  // A PDF/.ai upload's real-ink mask (pdfToImage.ts) — same dimensions as
+  // logoOriginalPreview, grayscale-encodes how much of each pixel the
+  // source file actually painted. Lets background removal protect a
+  // deliberately-drawn white shape (e.g. a logo's white badge backing)
+  // that's otherwise pixel-identical to the page's own unpainted margin.
+  // Optional (and missing on any draft saved before this field existed, or
+  // on a plain image upload with no such distinction to capture) — null
+  // just means "fall back to comparing colors alone," never a required
+  // migration like logoRemoveWhiteMode was.
+  logoPaintMask?: string | null;
   logoRemoveWhiteMode: LogoRemoveWhiteMode;
 
   inkColor: string;
