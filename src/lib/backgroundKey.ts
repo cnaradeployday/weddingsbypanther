@@ -185,38 +185,109 @@ export function keyOutWhiteBackgroundConnectedToEdge(
 // blanca que cuando quita el logo se la come" was a lockup (icon + a
 // separate, much wider wordmark below it), where a deliberately-drawn
 // interior shape inside the icon was a healthy chunk of the ICON but a
-// small sliver of the icon+wordmark TOGETHER, so the ratio below (still
-// measured against the artwork's tight bounding box, not the icon alone —
-// see artworkBoundingBoxArea) read it as a removable "hole" anyway. There
-// is no ratio that cleanly separates that from an ordinary round letter's
-// counter (a plain "O" or "D" has a comparably large hole-to-ink ratio on
-// its own), so this is still just a tuned threshold, not a fix for that
-// in general — biased higher because a false "keep" (a rare interior
-// background-colored shape staying solid) is a minor cosmetic miss, while
-// a false "remove" visibly punches a hole through real artwork.
+// small sliver of the icon+wordmark TOGETHER. There is no ratio that
+// cleanly separates that from an ordinary round letter's counter (a plain
+// "O" or "D" has a comparably large hole-to-ink ratio on its own), so this
+// is still just a tuned threshold, not a fix for that in general — biased
+// higher because a false "keep" (a rare interior background-colored shape
+// staying solid) is a minor cosmetic miss, while a false "remove" visibly
+// punches a hole through real artwork.
 const HOLE_AREA_RATIO = 0.18;
 
-// The denominator for HOLE_AREA_RATIO above: the tight bounding box of all
-// non-background-colored pixels, not the full canvas. A logo is rarely
-// uploaded cropped exactly to its own edges — there's almost always some
-// flat background margin around it — and that margin was diluting every
-// interior hole's ratio against space the artwork doesn't even occupy.
-function artworkBoundingBoxArea(matchesBg: (px: number) => boolean, width: number, height: number): number {
-  let minX = width;
-  let maxX = -1;
-  let minY = height;
-  let maxY = -1;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (matchesBg(y * width + x)) continue;
+// A hole's ratio below is scored against the bounding box of the specific
+// ink shape that actually encloses it (e.g. just the icon's own circle),
+// not the whole artwork's bounding box — "el arrow sigue roto" after the
+// artwork-bbox version shipped: the icon sat next to a separate wordmark
+// elsewhere in the same canvas, and even measuring against their COMBINED
+// tight bounding box still diluted the hole's ratio by however much wider
+// the (functionally unrelated) wordmark happened to be. Labels every
+// connected ink component once, up front, so each hole can be scored
+// against only the component immediately surrounding it — invariant to
+// anything else drawn anywhere else in the image.
+function labelInkComponents(
+  matchesBg: (px: number) => boolean,
+  width: number,
+  height: number
+): { labels: Int32Array; boxArea: number[] } {
+  const total = width * height;
+  const labels = new Int32Array(total).fill(-1);
+  const boxArea: number[] = [];
+  for (let start = 0; start < total; start++) {
+    if (labels[start] !== -1 || matchesBg(start)) continue;
+    const id = boxArea.length;
+    const queue = [start];
+    labels[start] = id;
+    let head = 0;
+    let minX = width;
+    let maxX = -1;
+    let minY = height;
+    let maxY = -1;
+    while (head < queue.length) {
+      const px = queue[head++];
+      const x = px % width;
+      const y = (px - x) / width;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
+      const neighbors: [number, number][] = [
+        [x - 1, y],
+        [x + 1, y],
+        [x, y - 1],
+        [x, y + 1],
+      ];
+      for (const [nx, ny] of neighbors) {
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+        const npx = ny * width + nx;
+        if (labels[npx] === -1 && !matchesBg(npx)) {
+          labels[npx] = id;
+          queue.push(npx);
+        }
+      }
+    }
+    boxArea.push((maxX - minX + 1) * (maxY - minY + 1));
+  }
+  return { labels, boxArea };
+}
+
+// The ink component bordering the most pixels of this hole's boundary is
+// treated as "the shape enclosing it" — for a genuinely enclosed hole
+// (never touching the image border) that's normally the only ink it
+// borders at all. Falls back to the whole canvas on the degenerate case of
+// no ink neighbor at all (shouldn't happen for a real enclosed island).
+function enclosingInkArea(
+  island: number[],
+  labels: Int32Array,
+  boxArea: number[],
+  width: number,
+  height: number
+): number {
+  const counts = new Map<number, number>();
+  for (const px of island) {
+    const x = px % width;
+    const y = (px - x) / width;
+    const neighbors: [number, number][] = [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ];
+    for (const [nx, ny] of neighbors) {
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+      const id = labels[ny * width + nx];
+      if (id === -1) continue;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
     }
   }
-  if (maxX < minX || maxY < minY) return width * height;
-  return (maxX - minX + 1) * (maxY - minY + 1);
+  let bestId = -1;
+  let bestCount = -1;
+  for (const [id, count] of counts) {
+    if (count > bestCount) {
+      bestCount = count;
+      bestId = id;
+    }
+  }
+  return bestId === -1 ? width * height : boxArea[bestId];
 }
 
 function floodFillIsland(
@@ -281,7 +352,7 @@ export function keyOutWhiteBackgroundSmart(
 
   const matchesBg = (px: number) => !isProtectedByMask(maskData, px * 4) && isCloseToColor(data, px * 4, bg, tolerance);
   const total = width * height;
-  const holeDenominator = artworkBoundingBoxArea(matchesBg, width, height);
+  const { labels, boxArea } = labelInkComponents(matchesBg, width, height);
   const visited = new Uint8Array(total);
   let removed = 0;
 
@@ -318,6 +389,7 @@ export function keyOutWhiteBackgroundSmart(
     if (visited[i] || !matchesBg(i)) continue;
     visited[i] = 1;
     const island = floodFillIsland(matchesBg, visited, width, height, i);
+    const holeDenominator = enclosingInkArea(island, labels, boxArea, width, height);
     if (island.length / holeDenominator <= HOLE_AREA_RATIO) keyOutIsland(island);
   }
 

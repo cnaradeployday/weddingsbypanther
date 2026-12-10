@@ -162,14 +162,14 @@ describe("keyOutWhiteBackgroundSmart (All background color, size-aware)", () => 
   // el logo se la come" — a real-world lockup: an icon (with a big
   // deliberate hole, same shape as FIXTURE above) sitting next to a
   // separate block of ink standing in for a wordmark, with a background
-  // gap between them. The hole is still 16/36 = 44% of the icon alone,
-  // but only 16/200 = 8% of the FULL canvas — under the old
-  // total-canvas-area denominator this read as a small, removable hole
-  // purely because the wordmark (which has nothing to do with the icon)
-  // padded out the canvas, exactly the bug reported. Measuring against
-  // the artwork's own tight bounding box (icon + wordmark, not the empty
-  // margin around them) instead of the full canvas is what keeps this
-  // readable as "big" without needing to know anything about the wordmark.
+  // gap between them. The hole is still 16/36 = 44% of the icon alone, but
+  // only 16/200 = 8% of the FULL canvas — under the original total-canvas-
+  // area denominator this read as a small, removable hole purely because
+  // the wordmark (which has nothing to do with the icon) padded out the
+  // canvas, exactly the bug reported. Scoring the hole against just the
+  // ink component that actually encloses it (the icon's own ring, found
+  // via labelInkComponents/enclosingInkArea) keeps this readable as "big"
+  // regardless of anything else drawn anywhere else in the image.
   const LOCKUP_FIXTURE = [
     "WWWWWWWWWWWWWWWWWWWW",
     "WKKKKKKWWWWWKKWWWWWW",
@@ -202,6 +202,41 @@ describe("keyOutWhiteBackgroundSmart (All background color, size-aware)", () => 
     keyOutWhiteBackgroundSmart(data, width, height);
     const wordmarkAlpha = data[(1 * width + 12) * 4 + 3];
     expect(wordmarkAlpha).toBe(255);
+  });
+
+  // "el arrow sigue roto" — reported again in production after the
+  // artwork-bounding-box version above had already shipped: that fix only
+  // narrowed the denominator from the full canvas to the icon+wordmark's
+  // COMBINED bounding box, which a wordmark wide enough still dilutes just
+  // as badly (16/36 = 44% against the icon alone, but 16/264 = 6% against
+  // a 44-wide combined bbox — still under the 0.18 threshold). Scoring
+  // against just the ink component enclosing the hole (the icon's own
+  // ring) is invariant to the wordmark's width entirely.
+  const WIDE_WORDMARK_FIXTURE = [
+    "W".repeat(50),
+    `W${"K".repeat(6)}${"W".repeat(8)}${"K".repeat(30)}${"W".repeat(5)}`,
+    `WK${"W".repeat(4)}K${"W".repeat(8)}${"K".repeat(30)}${"W".repeat(5)}`,
+    `WK${"W".repeat(4)}K${"W".repeat(8)}${"K".repeat(30)}${"W".repeat(5)}`,
+    `WK${"W".repeat(4)}K${"W".repeat(8)}${"K".repeat(30)}${"W".repeat(5)}`,
+    `WK${"W".repeat(4)}K${"W".repeat(8)}${"K".repeat(30)}${"W".repeat(5)}`,
+    `W${"K".repeat(6)}${"W".repeat(8)}${"K".repeat(30)}${"W".repeat(5)}`,
+    "W".repeat(50),
+    "W".repeat(50),
+    "W".repeat(50),
+  ];
+
+  it("leaves the icon's hole intact even when the wordmark is far wider than the icon itself", () => {
+    const { data, width, height } = buildImage(WIDE_WORDMARK_FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    const holeAlpha = data[(3 * width + 3) * 4 + 3];
+    expect(holeAlpha).toBe(255);
+  });
+
+  it("still keys out the gap and leaves the wide wordmark's ink untouched", () => {
+    const { data, width, height } = buildImage(WIDE_WORDMARK_FIXTURE);
+    keyOutWhiteBackgroundSmart(data, width, height);
+    expect(data[(1 * width + 10) * 4 + 3]).toBe(0);
+    expect(data[(3 * width + 20) * 4 + 3]).toBe(255);
   });
 });
 
