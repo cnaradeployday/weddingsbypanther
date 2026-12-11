@@ -382,6 +382,20 @@ export function ProductConfigurator({
     },
     [pathname, router, searchParams]
   );
+
+  // "por default dejalo escroleado arriba de todo, para no tener que subir"
+  // — ProductLanding mounts this straight in place of the plain product
+  // page (just a React state flip, not a route navigation) once the
+  // shopper clicks Personalize, so the browser keeps whatever scroll
+  // position the product page happened to be at — typically partway down,
+  // past the price/color picker — leaving the editor's own header cut off
+  // above the fold instead of visible from the top. goToStep's router.push
+  // already resets scroll for step changes *within* the builder (`{ scroll:
+  // true }`); this covers the one transition that isn't a navigation at
+  // all: landing in the builder for the first time.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
   // If the customer arrived here by tapping a suggested product on another
   // product's page, pick up the names/date/monogram/logo they'd already
   // entered there instead of starting blank — read once, synchronously, as
@@ -555,12 +569,17 @@ export function ProductConfigurator({
     // leaves room around the product by default while keeping it easy to
     // zoom back in.
     //
-    // That fraction was 0.7 — "queda mucho espacio abajo del cuaderno...
-    // tiene que ser mas grande la ventana un 20%" swung back the other way
-    // once the product had a stable, correctly-sized stage to render
-    // against: 70% read as too much empty space below the product. Raised
-    // by the 20% asked for (0.7 * 1.2).
-    setZoomPct(Math.max(10, Math.round(fitZoomPct() * 0.84)));
+    // That fraction went 0.7 → 0.84 ("queda mucho espacio abajo del
+    // cuaderno... tiene que ser mas grande la ventana un 20%") and even
+    // then still left a reliable gap below the product — any fraction under
+    // 1 guarantees one, since fitZoomPct() is already the exact zoom where
+    // the constrained dimension (normally height, on a wide desktop stage)
+    // touches both edges. "PODES HACER QUE EL AREA DEL PRODUCTO LLEVE HASTA
+    // LA BASE... para aprovechar ese espacio" asked for that gap gone
+    // outright, so this now starts at fitZoomPct() itself with no
+    // reduction — the same value "Fit" already computes and applies on
+    // request, just applied by default too.
+    setZoomPct(Math.max(10, fitZoomPct()));
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!zoomInitialized) setZoomInitialized(true);
   }, [zoomInitialized, canvasScrollSize.width, canvasScrollSize.height, fitZoomPct]);
